@@ -2,7 +2,7 @@
   "name": "hermes-studio",
   "displayName": "Hermes Studio",
   "description": "Hermes Agent, right inside VS Code. Chat about your code, approve every change, switch models and see what Hermes learns. Needs Hermes Agent installed.",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": "jefuriiij",
   "license": "MIT",
   "icon": "resources/icon.png",

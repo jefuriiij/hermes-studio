@@ -63,7 +63,8 @@ The chat opens in the side bar. You can also move it into its own editor tab.
 - Use **+** to add your selection, VS Code's errors, your git changes or a screenshot. You
   can also paste an image.
 - Type **/** to use one of Hermes's skills, anywhere in your message. You can use several
-  at once.
+  at once. The list has every skill Hermes loads for your folder: your own, your project's
+  and your plugins'.
 
 ### Choose your model
 

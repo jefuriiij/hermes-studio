@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.7.0] - 2026-12-14
+
+Works with Hermes 1.0, and the "/" menu shows all your skills.
 
 ### Fixed
 
