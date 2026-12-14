@@ -12,6 +12,25 @@
 //                | Compression: due now (threshold ~800,000, 80%). Run /compress.
 //   Tip: run /compress …                 | Auto-compaction is disabled (compression.enabled: false); …
 // Hermes gives one total: there is no split by system prompt, tools or memory.
+//
+// Hermes 1.0 runs `/context` in its gateway (gateway/slash_commands_status.py)
+// and words it in the user's language (locales/<lang>.yaml, gateway.context),
+// so that reply is read by its shape, never its words. Numbers are always
+// `{n:,}`; "~" marks an estimate. English:
+//   🧠 **Context Window**
+//   Model: `claude-opus-5-5`
+//   Window: 1,000,000 tokens
+//   In use: 29,123 / 1,000,000 (3%)       (also "~29,123 / … (~3%)")
+//   ████░░░…
+//   Headroom to limit: 970,877 tokens
+//   Auto-compresses at: 800,000 (80%) — 770,877 to go
+//              | ⚠️ **Over auto-compression threshold (800,000, 80%)**
+//   Compressions this session: 0
+//   … then token totals and an estimate per category.
+// Before the first reply only an estimate:
+//   🧠 **Context Window**
+//   Estimated context: ~1,234 tokens across 3 messages
+// With no chat yet, one line with no number (gateway.context.no_data).
 
 import type { ContextInfo } from "../shared/protocol";
 
@@ -21,7 +40,52 @@ const num = (s: string | undefined): number | undefined => {
   return Number.isFinite(n) ? n : undefined;
 };
 
+const N = "([\\d,]+)";
+
+/** Hermes 1.0's `/context`, by shape (any language). */
+function parseGateway(text: string): ContextInfo {
+  const info: ContextInfo = { autoCompress: true };
+  const model = /`([^`\n]+)`/.exec(text)?.[1]?.trim();
+  if (model) info.model = model.slice(0, 120);
+
+  const inUse = new RegExp(`~?${N} / ${N} \\(~?(\\d+)%\\)`).exec(text);
+  if (inUse) {
+    const used = num(inUse[1]);
+    const size = num(inUse[2]);
+    if (used !== undefined) info.used = used;
+    if (size !== undefined && size > 0) info.size = size;
+  }
+
+  // "**… (800,000, 80%)**" (Japanese: "800,000、80%"): over the threshold.
+  const over = new RegExp(`\\*\\*[^*\\n]*\\(${N}[,、]\\s*(\\d+)%\\)[^*\\n]*\\*\\*`).exec(text);
+  // "800,000 (80%) — 770,877 to go" (the words around to_go vary).
+  const until = new RegExp(`${N} \\((\\d+)%\\)[ \\t]*\\S+[^\\d\\n~]*~?${N}`).exec(text);
+  if (over) {
+    info.compressDue = true;
+    setThreshold(info, num(over[1]), num(over[2]));
+  } else if (until) {
+    setThreshold(info, num(until[1]), num(until[2]));
+    info.compressIn = num(until[3]);
+  }
+
+  if (!inUse) {
+    // The estimate before the first reply: "~1,234 tokens across 3 messages".
+    const line = text.split(/\r?\n/).find((l) => new RegExp(`~${N}`).test(l));
+    if (line) {
+      const used = num(new RegExp(`~${N}`).exec(line)?.[1]);
+      if (used !== undefined) info.used = used;
+      const counts = [...line.replace(new RegExp(`~${N}`), "").matchAll(/(\d[\d,]*)/g)];
+      const messages = num(counts.at(-1)?.[1]);
+      if (messages !== undefined) info.messages = messages;
+    }
+  }
+  return info;
+}
+
+/** undefined: not a report (Hermes 1.0 with no chat yet says so in words
+ *  only; the pop-up then shows the ring's numbers). */
 export function parseContextReport(text: string): ContextInfo | undefined {
+  if (text.includes("🧠")) return parseGateway(text);
   if (!/Conversation/.test(text)) return undefined;
   const info: ContextInfo = { messages: 0, autoCompress: true };
 

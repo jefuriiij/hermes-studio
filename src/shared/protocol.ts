@@ -114,7 +114,8 @@ export interface SessionActionResult {
 /** What `/context` says (logic/contextInfo.ts). One total: Hermes has no
  *  split by system prompt, tools or memory. */
 export interface ContextInfo {
-  messages: number;
+  /** Hermes 1.0 says how many only before its first reply in a chat. */
+  messages?: number;
   byRole?: { user: number; assistant: number; tool: number };
   model?: string;
   /** Estimated tokens in context, and the window. */

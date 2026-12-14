@@ -39,7 +39,7 @@ import {
   type SentChip,
 } from "../shared/chat";
 import type { BackgroundSession, SessionSummary } from "../shared/protocol";
-import { errorText, isSetupNeeded, sleep, TimeoutError } from "../logic/errors";
+import { errorText, isNotFound, isSetupNeeded, sleep, TimeoutError } from "../logic/errors";
 import { type Attachment, promptBlocks } from "../logic/attachments";
 import { detectLimit } from "../logic/limits";
 import { stopWhy } from "../logic/notify";
@@ -776,7 +776,7 @@ export class ChatController {
         // A newer client (Restart) owns the chat now; it is not ours to touch.
         if (this.client !== client && this.client !== undefined) return;
         const why =
-          e instanceof SessionGone
+          e instanceof SessionGone || isNotFound(e)
             ? "Hermes no longer has that session."
             : `Could not open that session: ${errorText(e)}`;
         // A half-replayed transcript would look like the real thing: drop it.

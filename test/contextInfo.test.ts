@@ -79,3 +79,108 @@ describe("isWebviewToHost: the context pop-up", () => {
     expect(isWebviewToHost({ type: "compress" })).toBe(true);
   });
 });
+
+// Hermes 1.0.3's gateway `/context` (gateway/slash_commands_status.py), as the
+// real hermes.exe printed it, then in the locales it ships (by shape, not words).
+const GATEWAY_EN = [
+  "🧠 **Context Window**",
+  "",
+  "Model: `fixture-model`",
+  "Window: 128,000 tokens",
+  "In use: 50 / 128,000 (0%)",
+  "░░░░░░░░░░░░░░░░░░░░░░░░",
+  "Headroom to limit: 127,950 tokens",
+  "",
+  "Auto-compresses at: 96,000 (75%) — 95,950 to go",
+  "Compressions this session: 0",
+  "",
+  "Session totals (cumulative across 1 API calls)",
+  "Input 50 · Output 20 · Reasoning 0",
+  "Total billed: 70",
+  "",
+  "Estimated usage by category",
+  "■ System prompt ~      932 tokens ~  0.7%",
+  "▨ Conversation  ~      106 tokens ~  0.1%",
+  "· Free space    ~  126,962 tokens ~ 99.2%",
+  "",
+  "Context window: 70 / 128,000 tokens (0%)",
+].join("\n");
+
+describe("Hermes 1.0's /context", () => {
+  it("reads the gauge, the model and the threshold", () => {
+    expect(parseContextReport(GATEWAY_EN)).toEqual({
+      autoCompress: true,
+      model: "fixture-model",
+      used: 50,
+      size: 128_000,
+      threshold: 96_000,
+      thresholdPct: 75,
+      compressIn: 95_950,
+    });
+  });
+
+  it("reads Russian by its shape, estimates (~) too", () => {
+    const ru = [
+      "🧠 **Контекстное окно**",
+      "",
+      "Модель: `claude-opus-5-5`",
+      "Окно: 1,000,000 токенов",
+      "Используется: ~412,300 / 1,000,000 (~41%)",
+      "██████████░░░░░░░░░░░░░░",
+      "Запас до лимита: ~587,700 токенов",
+      "",
+      "Автосжатие при: 800,000 (80%) — осталось ~387,700",
+      "Сжатий за этот сеанс: 2",
+    ].join("\n");
+    expect(parseContextReport(ru)).toEqual({
+      autoCompress: true,
+      model: "claude-opus-5-5",
+      used: 412_300,
+      size: 1_000_000,
+      threshold: 800_000,
+      thresholdPct: 80,
+      compressIn: 387_700,
+    });
+  });
+
+  it("past the threshold (Japanese)", () => {
+    const ja = [
+      "🧠 **コンテキストウィンドウ**",
+      "",
+      "モデル: `gpt-5.5`",
+      "ウィンドウ: 400,000 トークン",
+      "使用中: 350,000 / 400,000 (88%)",
+      "█████████████████████░░░",
+      "上限までの余裕: 50,000 トークン",
+      "",
+      "⚠️ **自動圧縮のしきい値 (320,000、80%) を超えています**",
+      "このセッションの圧縮回数: 0",
+    ].join("\n");
+    const info = parseContextReport(ja);
+    expect(info?.compressDue).toBe(true);
+    expect(info?.threshold).toBe(320_000);
+    expect(info?.thresholdPct).toBe(80);
+    expect(info?.compressIn).toBeUndefined();
+  });
+
+  it("before the first reply: the estimate and the message count", () => {
+    const est = [
+      "🧠 **Context Window**",
+      "",
+      "Estimated context: ~1,234 tokens across 3 messages",
+    ].join("\n");
+    expect(parseContextReport(est)).toEqual({ autoCompress: true, used: 1234, messages: 3 });
+    const ja = [
+      "🧠 **コンテキストウィンドウ**",
+      "",
+      "推定コンテキスト: ~1,234 トークン (3 件のメッセージ)",
+    ].join("\n");
+    expect(parseContextReport(ja)).toMatchObject({ used: 1234, messages: 3 });
+  });
+
+  it("no chat yet: not a report", () => {
+    expect(
+      parseContextReport("No context data available yet. Send a message to start a session."),
+    ).toBe(undefined);
+  });
+});

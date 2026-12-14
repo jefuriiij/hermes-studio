@@ -16,6 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   alivePids,
+  withoutGateway,
   assertFakeProvider,
   assertNoForeignEnv,
   createHermesSandbox,
@@ -229,11 +230,8 @@ describe.skipIf(!RUN_REAL)("real Hermes, zero quota (fake model on 127.0.0.1)", 
       const sessionId = (opened as { sessionId: string }).sessionId;
       // Building the session probes /models but must not call the model.
       expect(model.requests.filter((r) => r.method === "POST")).toEqual([]);
-      await rpc.waitForUpdate(
-        (p) => p.sessionId === sessionId && p.update.sessionUpdate === "usage_update",
-        10_000,
-        "usage_update after session/new",
-      );
+      // Hermes 0.2x sent usage_update right after session/new; Hermes 1.0 only
+      // once the model was called (checked after the prompt below).
       // While Hermes runs: afterwards Windows no longer links the children to it.
       const tree = descendantPids(proc.pid as number);
 
@@ -286,7 +284,9 @@ describe.skipIf(!RUN_REAL)("real Hermes, zero quota (fake model on 127.0.0.1)", 
       const exit = await withTimeout(exited, 10_000, "exit after stdin EOF");
       expect(exit).toEqual({ code: 0, signal: null });
       await sleep(1500);
-      expect(alivePids(tree)).toEqual([]);
+      // Hermes 1.0's gateway outlives `hermes acp` on purpose (it ends itself
+      // once idle); dispose() stops it. Everything else must be gone.
+      expect(alivePids(withoutGateway(tree, sb))).toEqual([]);
       console.log(`[real] ok: descendants while running ${JSON.stringify(tree)}, none left`);
     } catch (err) {
       console.error(

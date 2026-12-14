@@ -8,6 +8,14 @@ interface RpcErrorLike {
 }
 
 /**
+ * Hermes 1.0 (a viewer of its gateway) refuses a session id it does not have
+ * with the gateway's "not_found"; 0.2x answered `{}` instead.
+ */
+export function isNotFound(e: unknown): boolean {
+  return errorText(e) === "not_found";
+}
+
+/**
  * The most specific human-readable text in an error. Hermes wraps agent
  * failures as -32603 "Internal error" with the real reason in
  * `data.details` — the generic message alone tells the user nothing.

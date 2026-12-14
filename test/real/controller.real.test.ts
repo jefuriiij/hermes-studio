@@ -17,6 +17,7 @@ import { SessionActions } from "../../src/host/sessionActions";
 import type { SessionActionResult } from "../../src/shared/protocol";
 import {
   alivePids,
+  withoutGateway,
   assertFakeProvider,
   createHermesSandbox,
   DEFAULT_CONTEXT_LENGTH,
@@ -209,17 +210,17 @@ describe.skipIf(!RUN_REAL)("real Hermes, driven by the real controller (zero quo
     const calls = r.fake.requests.length;
     const before = r.ctl.model.items;
     const report = await r.ctl.contextReport();
-    expect(report).toMatch(/^Conversation: \d+ messages/m);
-    expect(report).toMatch(/^Model: fixture-model$/m);
-    expect(report).toMatch(/Context usage: ~[\d,]+ \/ [\d,]+ tokens/);
+    // Read the way the pop-up reads it (0.2x lines, or 1.0's gateway report).
     const info = parseContextReport(report ?? "");
+    expect(info?.model).toBe("fixture-model");
     expect(info?.size).toBe(DEFAULT_CONTEXT_LENGTH);
-    expect(info?.byRole?.user).toBe(1);
+    expect(info?.used).toBeGreaterThan(0);
     expect(r.fake.requests.length).toBe(calls); // no tokens spent
     expect(r.ctl.model.items).toEqual(before);
-    // …and Hermes did not add it to the session: a second report counts the same.
+    // …and Hermes did not add it to the session: a second report says the same.
     const again = parseContextReport((await r.ctl.contextReport()) ?? "");
-    expect(again?.messages).toBe(info?.messages);
+    expect(again).toEqual(info);
+    expect(r.fake.requests.length).toBe(calls);
   });
 
   it("Stop cancels the running turn and shows the carry-over notice", async () => {
@@ -341,6 +342,9 @@ describe.skipIf(!RUN_REAL)("real Hermes, driven by the real controller (zero quo
     await r.ctl.shutdown();
     expect(Date.now() - t0).toBeLessThan(5000);
     await turn;
-    await waitFor("tree gone", () => alivePids(tree).length === 0, 5000);
+    // Hermes 1.0's gateway outlives `hermes acp` on purpose (it ends itself
+    // once idle; the sandbox stops it). Everything else must be gone.
+    const ours = withoutGateway(tree, r.box);
+    await waitFor("tree gone", () => alivePids(ours).length === 0, 5000);
   });
 });

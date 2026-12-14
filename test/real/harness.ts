@@ -277,9 +277,14 @@ export interface HermesSandbox {
   /** The temp dir that holds everything below. */
   root: string;
   hermesHome: string;
-  /** Delete the sandbox. Unlinks the installs junction first and verifies it
-   *  is gone; if it cannot, leaves the temp dir in place and throws.
-   *  Idempotent. Call only after Hermes has exited. */
+  /** Hermes 1.0+: the gateway daemon `hermes acp` started for this home
+   *  (from its gateway.pid), or undefined. Hermes keeps it running after
+   *  `hermes acp` exits (it ends itself once idle), so "no process left"
+   *  checks leave it and its children out. */
+  gatewayPid(): number | undefined;
+  /** Delete the sandbox. Stops this home's gateway, unlinks the installs
+   *  junction first and verifies it is gone; if it cannot, leaves the temp
+   *  dir in place and throws. Idempotent. Call only after Hermes has exited. */
   dispose(): void;
 }
 
@@ -372,8 +377,38 @@ export function createHermesSandbox(opts: SandboxOptions): HermesSandbox {
   };
 
   let disposed = false;
+  // Only a gateway of THIS home: the pid file names the home it serves.
+  const gatewayPid = (): number | undefined => {
+    try {
+      const info = JSON.parse(fs.readFileSync(path.join(hermesHome, "gateway.pid"), "utf8")) as {
+        pid?: unknown;
+        hermes_home?: unknown;
+      };
+      const home = typeof info.hermes_home === "string" ? path.resolve(info.hermes_home) : "";
+      return typeof info.pid === "number" &&
+        home.toLowerCase() === path.resolve(hermesHome).toLowerCase()
+        ? info.pid
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
   const dispose = () => {
     if (disposed) return;
+    // 0. This home's gateway holds files open (kanban/.dispatcher.lock).
+    const gw = gatewayPid();
+    if (gw !== undefined && IS_WINDOWS) {
+      try {
+        execFileSync(
+          path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"),
+          ["/PID", String(gw), "/T", "/F"],
+          { windowsHide: true, stdio: "ignore" },
+        );
+      } catch {
+        // already gone
+      }
+    }
     // 1. The junction into the real venv — first, and proven gone.
     unlink(junction);
     // 2. Any other link that appeared under root, then prove none is left.
@@ -431,7 +466,7 @@ export function createHermesSandbox(opts: SandboxOptions): HermesSandbox {
     setEnv(env, "USERPROFILE", home);
     setEnv(env, "HOME", home);
 
-    return { command, args: ["acp"], cwd, env, root, hermesHome, dispose };
+    return { command, args: ["acp"], cwd, env, root, hermesHome, gatewayPid, dispose };
   } catch (err) {
     dispose();
     throw err;
@@ -503,6 +538,18 @@ function processTable(): ProcessRow[] {
  *  while Hermes runs: once a parent exits, Windows no longer links children
  *  to it. The distlib launcher's job uses silent breakaway, so these are the
  *  processes that can outlive hermes.exe. */
+/** `pids` without the sandbox's gateway and everything below it (taken
+ *  while Hermes runs, like descendantPids). */
+export function withoutGateway(
+  pids: readonly number[],
+  box: Pick<HermesSandbox, "gatewayPid">,
+): number[] {
+  const gw = box.gatewayPid();
+  if (gw === undefined) return [...pids];
+  const skip = new Set([gw, ...descendantPids(gw)]);
+  return pids.filter((p) => !skip.has(p));
+}
+
 export function descendantPids(rootPid: number): number[] {
   if (!IS_WINDOWS) return [];
   const children = new Map<number, number[]>();

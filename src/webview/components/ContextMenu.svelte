@@ -83,17 +83,19 @@
   {/if}
 
   <dl class="grid grid-cols-[6.5rem_1fr] gap-x-2 gap-y-1 border-t border-border pt-2.5 text-small">
-    <dt class="text-muted">Messages</dt>
-    <dd>
-      {#if info}
-        {info.messages}{#if roles && info.messages > 0}{" — "}{roles.user} from you, {roles.assistant} from
-          Hermes{#if roles.tool}, {plural(roles.tool, "tool result", "tool results")}{/if}{/if}
-      {:else if report.loading}
-        …
-      {:else}
-        <span class="text-muted">when Hermes is idle</span>
-      {/if}
-    </dd>
+    {#if !info || info.messages !== undefined}
+      <dt class="text-muted">Messages</dt>
+      <dd>
+        {#if info?.messages !== undefined}
+          {info.messages}{#if roles && info.messages > 0}{" — "}{roles.user} from you, {roles.assistant} from
+            Hermes{#if roles.tool}, {plural(roles.tool, "tool result", "tool results")}{/if}{/if}
+        {:else if report.loading}
+          …
+        {:else}
+          <span class="text-muted">when Hermes is idle</span>
+        {/if}
+      </dd>
+    {/if}
     <dt class="text-muted">Model</dt>
     <dd class="truncate">
       {info?.model ?? meta.model ?? "…"}{#if size}&nbsp;· {formatTokens(size)} window{/if}
@@ -118,7 +120,7 @@
     <button
       type="button"
       class="btn btn-secondary shrink-0"
-      disabled={meta.busy || !info || info.messages === 0}
+      disabled={meta.busy || !info || info.messages === 0 || info.used === 0}
       title={meta.busy ? "Wait until Hermes is done" : "Send /compress"}
       onclick={compress}
     >
