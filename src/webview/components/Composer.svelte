@@ -177,7 +177,7 @@
   // ── The "/" and "@" lists ────────────────────────────────────────────────
   let ta: HTMLTextAreaElement | undefined = $state();
   let mirror: HTMLDivElement | undefined = $state();
-  const skills = $derived(chat.panels?.capabilities.skills ?? []);
+  const skills = $derived(chat.skills);
   const commands = $derived(meta.commands ?? []);
   const segments = $derived(mentionSegments(chat.draft, skills));
   const mentioned = $derived(segments.some((s) => s.mention));

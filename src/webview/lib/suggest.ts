@@ -11,8 +11,13 @@ export interface Suggestion {
 }
 
 /** Hermes's command slug for a skill name ("Foo Bar" → "foo-bar"), as its
- *  terminal writes `/foo-bar` (agent/skill_commands.py slugify_skill_name). */
+ *  terminal writes `/foo-bar` (agent/skill_commands.py slugify_skill_name).
+ *  A plugin's skill keeps its "plugin:" part ("/openspec:propose"). */
 export function skillSlug(name: string): string {
+  return name.split(":").map(slugPart).join(":");
+}
+
+function slugPart(name: string): string {
   return name
     .toLowerCase()
     .replace(/[ _]/g, "-")

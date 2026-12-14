@@ -3,20 +3,10 @@
 // review at a time; only proposals of the last panels read can be named. No
 // vscode import: tests drive it with a fake runner.
 
-import {
-  type HermesRuntime,
-  parseReviewOutput,
-  parseRuntimeCommand,
-  type ReviewStep,
-  reviewCommand,
-} from "../logic/memoryReview";
-import type { RunResult } from "./accountUsage";
+import { parseReviewOutput, type ReviewStep, reviewCommand } from "../logic/memoryReview";
+import { HermesRuntimes, type Run } from "./hermesRuntime";
 
-export type Run = (
-  command: string,
-  args: readonly string[],
-  timeoutMs: number,
-) => Promise<RunResult>;
+export type { Run };
 
 export interface MemoryReviewDeps {
   /** The resolved Hermes launcher; undefined when Hermes is not found. */
@@ -30,14 +20,15 @@ export interface MemoryReviewDeps {
   log: (line: string) => void;
 }
 
-const RUNTIME_MS = 20_000;
 const REVIEW_MS = 30_000;
 
 export class MemoryReview {
   private busy = false;
-  private runtime?: { launcher: string; rt: HermesRuntime | null };
+  private readonly runtimes: HermesRuntimes;
 
-  constructor(private readonly deps: MemoryReviewDeps) {}
+  constructor(private readonly deps: MemoryReviewDeps) {
+    this.runtimes = new HermesRuntimes(deps.run, deps.log);
+  }
 
   async review(approve: string | undefined, reject: readonly string[]): Promise<void> {
     const ids = [...(approve ? [approve] : []), ...reject];
@@ -53,7 +44,7 @@ export class MemoryReview {
     if (!launcher) return fail("Hermes was not found.");
     this.busy = true;
     try {
-      const rt = await this.runtimeFor(launcher);
+      const rt = await this.runtimes.get(launcher);
       if (!rt) {
         return fail(
           "This Hermes can't be answered from here. In the Hermes CLI, run /memory pending.",
@@ -86,17 +77,5 @@ export class MemoryReview {
       this.busy = false;
       this.deps.refresh();
     }
-  }
-
-  /** Hermes's interpreter set-up, asked once per launcher (a `hermes update`
-   *  keeps the launcher; a failed ask is asked again next time). */
-  private async runtimeFor(launcher: string): Promise<HermesRuntime | undefined> {
-    if (this.runtime?.launcher === launcher && this.runtime.rt) return this.runtime.rt;
-    const r = await this.deps.run(launcher, ["--print-runtime-command"], RUNTIME_MS);
-    const rt = r.code === 0 ? (parseRuntimeCommand(r.stdout) ?? null) : null;
-    if (!rt)
-      this.deps.log(`[ext] hermes --print-runtime-command: no usable answer (exit ${r.code})`);
-    this.runtime = { launcher, rt };
-    return rt ?? undefined;
   }
 }

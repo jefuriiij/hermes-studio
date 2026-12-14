@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **The "/" menu shows every skill Hermes loads** ([#5](https://github.com/jefuriiij/hermes-studio/issues/5)).
+  It listed only the skills in Hermes's own skills folder. Now Hermes Studio asks Hermes
+  for its list for the open folder, so it also shows a trusted project's skills
+  (`.hermes/skills`, `.agents/skills`), skills from `skills.external_dirs`, and skills that
+  plugins add (such as `/openspec:propose`). It reads the list again when one of those
+  places changes.
+
 ## [0.6.0] - 2026-10-14
 
 A warning before you hit a usage limit, and compressed chats that read better.

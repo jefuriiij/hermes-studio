@@ -245,7 +245,7 @@
                 item.notSent && "opacity-60",
               ]}
             >
-              {#each mentionSegments(item.text, chat.panels?.capabilities.skills) as s, i (i)}{#if s.mention}<span class="at-mention">{s.text}</span>{:else}{s.text}{/if}{/each}
+              {#each mentionSegments(item.text, chat.skills) as s, i (i)}{#if s.mention}<span class="at-mention">{s.text}</span>{:else}{s.text}{/if}{/each}
             </div>
             {#if item.notSent}
               <span class="text-small text-muted">not sent</span>

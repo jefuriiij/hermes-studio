@@ -3,7 +3,7 @@
 // it (isWebviewToHost) — the webview renders model output, so treat anything
 // coming from it as untrusted.
 
-import type { ChatModel, ChatOp } from "./chat";
+import type { ChatModel, ChatOp, SlashSkill } from "./chat";
 import { type EffortLevel, type EffortState, isEffortLevel } from "./effort";
 import { isSkillName } from "./skillName";
 
@@ -76,6 +76,9 @@ export type HostToWebview =
   | { type: "contextInfo"; info: ContextInfo | null }
   /** The Hermes panels (the tabs next to Chat), after every read of Hermes's files. */
   | { type: "panels"; view: PanelsView }
+  /** Every skill Hermes loads for this folder, for the "/" menu (null: not
+   *  known; the menu then lists the panels' skills). */
+  | { type: "skills"; skills: SlashSkill[] | null }
   /** The chats working in the background, whenever that changes. */
   | { type: "background"; sessions: BackgroundSession[] }
   /** A rename or delete from the Sessions pop-up finished (or was refused). */

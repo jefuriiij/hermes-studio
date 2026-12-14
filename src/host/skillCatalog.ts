@@ -1,0 +1,112 @@
+// The "/" menu's skills, read from Hermes's own catalog for the open folder
+// (logic/skillCatalog.ts says why). Debounced, one read at a time. A read that
+// fails keeps the last list; with none, the menu uses the skills the panels
+// read from Hermes's skills folder. No vscode import: tests drive it with a
+// fake runner.
+
+import { catalogCommand, parseCatalog } from "../logic/skillCatalog";
+import type { SlashSkill } from "../shared/chat";
+import { HermesRuntimes, type Run } from "./hermesRuntime";
+
+export interface SkillCatalogDeps {
+  /** The resolved Hermes launcher; undefined when Hermes is not found. */
+  hermes: () => string | undefined;
+  run: Run;
+  /** The open folder: its trusted project skills count. */
+  folder: () => string | undefined;
+  publish: (skills: SlashSkill[] | null) => void;
+  log: (line: string) => void;
+  /** Debounce, in ms (tests: 0). */
+  debounceMs?: number;
+}
+
+const CATALOG_MS = 30_000;
+const DEBOUNCE_MS = 1_000;
+
+export class SkillCatalog {
+  private readonly runtimes: HermesRuntimes;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private reading = false;
+  private again = false;
+  private list: SlashSkill[] | null = null;
+  /** The folder the list is for: another folder's list is not shown. */
+  private listFolder: string | undefined;
+  private failedOnce = false;
+
+  constructor(private readonly deps: SkillCatalogDeps) {
+    this.runtimes = new HermesRuntimes(deps.run, deps.log);
+  }
+
+  /** The last list (null: none yet, or it was for another folder). */
+  get snapshot(): SlashSkill[] | null {
+    return this.listFolder === this.deps.folder() ? this.list : null;
+  }
+
+  /** Read the list again soon (several calls in a row read once). */
+  refresh(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      void this.read();
+    }, this.deps.debounceMs ?? DEBOUNCE_MS);
+  }
+
+  dispose(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+
+  /** Reads now; resolves when done (tests await it). */
+  async read(): Promise<void> {
+    if (this.reading) {
+      this.again = true;
+      return;
+    }
+    this.reading = true;
+    try {
+      await this.readOnce();
+    } finally {
+      this.reading = false;
+      if (this.again) {
+        this.again = false;
+        void this.read();
+      }
+    }
+  }
+
+  private async readOnce(): Promise<void> {
+    const folder = this.deps.folder();
+    if (this.listFolder !== folder && this.list) {
+      // Another folder: its project skills differ. Back to the panels' list
+      // until this folder's is read.
+      this.list = null;
+      this.deps.publish(null);
+    }
+    const launcher = this.deps.hermes();
+    if (!launcher) return;
+    const rt = await this.runtimes.get(launcher);
+    if (!rt) return;
+    const { command, args } = catalogCommand(rt, folder);
+    const r = await this.deps.run(command, args, CATALOG_MS);
+    const skills = r.code === 0 ? parseCatalog(r.stdout) : undefined;
+    if (!skills) {
+      // Logged once: an older Hermes fails the same way on every read.
+      if (!this.failedOnce) {
+        this.failedOnce = true;
+        this.deps.log(
+          `[ext] could not ask Hermes for its skills (exit ${r.code}); the "/" menu shows Hermes's skills folder only: ${(r.stderr || r.stdout).trim().slice(-300)}`,
+        );
+      }
+      return;
+    }
+    this.failedOnce = false;
+    // The folder changed while Hermes answered: that read is next.
+    if (this.deps.folder() !== folder) {
+      this.again = true;
+      return;
+    }
+    this.list = skills;
+    this.listFolder = folder;
+    this.deps.publish(skills);
+  }
+}

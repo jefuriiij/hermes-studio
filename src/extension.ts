@@ -34,6 +34,7 @@ import { EffortService } from "./host/effort";
 import { SessionActions } from "./host/sessionActions";
 import { MemoryReview } from "./host/memoryReview";
 import { SkillsHub } from "./host/skillsHub";
+import { SkillCatalog } from "./host/skillCatalog";
 import { AttachmentService } from "./host/attachments";
 import { EditorContextService } from "./host/editorContext";
 import { FileIndex } from "./host/fileIndex";
@@ -225,6 +226,21 @@ export function activate(context: vscode.ExtensionContext): void {
     refresh: () => panels?.refresh(),
     log,
   });
+
+  // The "/" menu's skills, from Hermes's own catalog for the open folder
+  // (issue #5: project and plugin skills were missing).
+  const skillCatalog = new SkillCatalog({
+    hermes: () => hermesCommand()?.command,
+    run: (command, args, timeoutMs) =>
+      runHermes(command, buildChildEnv(process.env), args, timeoutMs),
+    folder: () => {
+      const f = vscode.workspace.workspaceFolders?.[0];
+      return f && f.uri.scheme === "file" ? f.uri.fsPath : undefined;
+    },
+    publish: (skills) => provider?.post({ type: "skills", skills }),
+    log,
+  });
+  context.subscriptions.push(skillCatalog);
 
   // "Get more" skills from the Skills Hub (mock board 28). Plain text out of
   // Rich: no colours, wide lines.
@@ -447,6 +463,7 @@ export function activate(context: vscode.ExtensionContext): void {
         editorContext.republish();
         provider?.post({ type: "effort", effort: effort.snapshot });
         if (panels?.view) provider?.post({ type: "panels", view: panels.view });
+        provider?.post({ type: "skills", skills: skillCatalog.snapshot });
         provider?.post({
           type: "background",
           sessions: notifier?.backgroundList() ?? ctl.backgroundSessions(),
@@ -460,6 +477,7 @@ export function activate(context: vscode.ExtensionContext): void {
         break;
       case "refreshPanels":
         panels?.refresh();
+        skillCatalog.refresh();
         break;
       case "memoryReview":
         void memoryReview.review(m.approve, m.reject);
@@ -543,20 +561,50 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Read-only views over Hermes's own files (learning, curator, memory, …),
   // as trees in the left sidebar and as tabs in the chat view.
-  const hermesPanels = new HermesPanels(
-    context,
-    hermesHome(process.env, process.platform, homedir()),
-    {
-      sessionTitle: (id) => ctl.sessionTitle(id),
-      openSession: (id) => {
-        void provider?.reveal();
-        void ctl.openSaved(id);
-      },
-      diffDocs,
-      log,
-      onView: (view) => provider?.post({ type: "panels", view }),
-    },
+  const home = hermesHome(process.env, process.platform, homedir());
+
+  // Read the "/" menu's skills again when a place they come from changes:
+  // Hermes's skills, config (external_dirs, trusted projects, plugins on or
+  // off), plugins, the project's own skills, or the open folder.
+  // Not all of plugins/**: the read loads the plugins, and Python's
+  // __pycache__ writes there would start the next read, and so on.
+  const inHome = (glob: string) => new vscode.RelativePattern(vscode.Uri.file(home), glob);
+  // A folder counts when it comes or goes, not when its contents change.
+  const skillFiles = [
+    inHome("config.yaml"),
+    inHome("skills/**/SKILL.md"),
+    inHome("plugins/[!._]*/plugin.{yaml,yml}"),
+    inHome("plugins/[!._]*/**/SKILL.md"),
+    "**/{.hermes,.agents}/skills/**/SKILL.md",
+  ];
+  const skillFolders = [
+    inHome("skills/[!.]*"),
+    inHome("plugins/[!._]*"),
+    "**/{.hermes,.agents}/skills/[!.]*",
+  ];
+  for (const pattern of [...skillFiles, ...skillFolders]) {
+    const changes = skillFiles.includes(pattern);
+    const w = vscode.workspace.createFileSystemWatcher(pattern, false, !changes, false);
+    w.onDidCreate(() => skillCatalog.refresh());
+    if (changes) w.onDidChange(() => skillCatalog.refresh());
+    w.onDidDelete(() => skillCatalog.refresh());
+    context.subscriptions.push(w);
+  }
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeWorkspaceFolders(() => skillCatalog.refresh()),
   );
+  skillCatalog.refresh();
+
+  const hermesPanels = new HermesPanels(context, home, {
+    sessionTitle: (id) => ctl.sessionTitle(id),
+    openSession: (id) => {
+      void provider?.reveal();
+      void ctl.openSaved(id);
+    },
+    diffDocs,
+    log,
+    onView: (view) => provider?.post({ type: "panels", view }),
+  });
   panels = hermesPanels;
 
   context.subscriptions.push(
@@ -588,7 +636,10 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand("hermesStudio.showSessions", () => provider?.showSessions()),
     hermesPanels,
-    vscode.commands.registerCommand("hermesStudio.refreshPanels", () => hermesPanels.refresh()),
+    vscode.commands.registerCommand("hermesStudio.refreshPanels", () => {
+      hermesPanels.refresh();
+      skillCatalog.refresh();
+    }),
     vscode.commands.registerCommand("hermesStudio.reviewMemory", reviewMemory),
     vscode.commands.registerCommand("hermesStudio.showSkillChanges", () =>
       vscode.commands.executeCommand("hermesStudio.panels.history"),

@@ -12,6 +12,7 @@ import {
   type ChatOp,
   emptyModel,
   type QueuedMessage,
+  type SlashSkill,
 } from "$shared/chat";
 import type { EffortLevel, EffortState } from "$shared/effort";
 import type { HubSkill, PanelsView } from "$shared/panels";
@@ -86,6 +87,14 @@ class ChatStore {
   #tab = $state<Tab>(((t) => (isTab(t) ? t : "chat"))(getState()?.tab));
   /** The panels' data, as the host last sent it (null: not read yet). */
   panels = $state.raw<PanelsView | null>(null);
+  /** Every skill Hermes loads for this folder (null: not known yet). */
+  #catalog = $state.raw<SlashSkill[] | null>(null);
+
+  /** The "/" menu's skills: Hermes's own list for this folder (project and
+   *  plugin skills too), else the skills folder the panels read. */
+  get skills(): readonly SlashSkill[] {
+    return this.#catalog ?? this.panels?.capabilities.skills ?? [];
+  }
 
   get tab(): Tab {
     return this.#tab;
@@ -461,6 +470,9 @@ class ChatStore {
         if (msg.result.ok) {
           this.#sessionActionTimer = setTimeout(() => (this.sessionAction = null), 5000);
         }
+        break;
+      case "skills":
+        this.#catalog = Array.isArray(msg.skills) ? msg.skills : null;
         break;
       case "panels":
         if (msg.view && typeof msg.view === "object" && Array.isArray(msg.view.learning?.items)) {

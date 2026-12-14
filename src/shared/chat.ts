@@ -159,6 +159,13 @@ export interface ModelChoice {
 }
 
 /** One of Hermes's slash commands, as ACP advertises it. */
+/** A skill the "/" menu offers: every skill Hermes loads for this folder
+ *  (its own, the project's, extra folders', plugins'). */
+export interface SlashSkill {
+  name: string;
+  description?: string;
+}
+
 export interface SlashCommand {
   name: string;
   description?: string;
