@@ -60,8 +60,8 @@ The chat opens in the side bar. You can also move it into its own editor tab.
 
 - The file you're in goes along by itself, so Hermes knows what you're looking at.
 - Type **@** to add a file from your project.
-- Use **+** to add your selection, VS Code's errors, your git changes or a screenshot. You
-  can also paste an image.
+- Use **+** to add your selection, VS Code's errors, your git changes, the last command you
+  ran in the terminal (with its output) or a screenshot. You can also paste an image.
 - Type **/** to use one of Hermes's skills, anywhere in your message. You can use several
   at once. The list has every skill Hermes loads for your folder: your own, your project's
   and your plugins'.

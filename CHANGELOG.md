@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.8.0] - 2026-12-14
+
+Send Hermes the last command you ran in the terminal, with its output.
 
 ### Added
 
