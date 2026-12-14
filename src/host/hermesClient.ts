@@ -20,6 +20,8 @@ import type { PromptBlock } from "../logic/attachments";
 import { sleep, withTimeout } from "../logic/errors";
 import { LineBuffer } from "../logic/lines";
 import type { PermissionResponse } from "../logic/permissions";
+import { isViewerHermes, type ProcessRow, viewerPids } from "../logic/viewerPids";
+import { readProcessTable } from "./processTable";
 
 export interface HermesModels {
   availableModels?: { modelId: string; name?: string; description?: string | null }[];
@@ -65,6 +67,10 @@ export interface HermesClientOptions {
   newSessionTimeoutMs?: number;
   /** Overridable for tests. */
   platform?: string;
+  /** The Windows process table (tests: a fake). */
+  processTable?: () => Promise<ProcessRow[] | undefined>;
+  /** Runs taskkill.exe with these arguments; true when it succeeded (tests: a fake). */
+  taskkill?: (args: readonly string[]) => Promise<boolean>;
 }
 
 export interface ShutdownOptions {
@@ -84,6 +90,8 @@ const CANCEL_WRITE_MS = 500;
 const TURN_SETTLE_MS = 1500;
 const EOF_EXIT_MS = 2000;
 const KILL_EXIT_MS = 700;
+/** A force stop waits this long for a process table still being read. */
+const VIEWER_WAIT_MS = 500;
 
 export class HermesClient {
   readonly id = ++nextClientId;
@@ -100,6 +108,10 @@ export class HermesClient {
   private stopping = false;
   private exitReported = false;
   private markDown: () => void = () => undefined;
+  /** Hermes 1.0+ on Windows: `hermes acp`'s own processes (logic/viewerPids.ts),
+   *  read in the background after the handshake. A force stop kills these,
+   *  never the whole tree: Hermes's gateway may be in it. */
+  private viewer?: Promise<number[] | undefined>;
   /** Settles once onExit has been reported (exit, or connection loss). */
   readonly down: Promise<void> = new Promise((r) => {
     this.markDown = r;
@@ -237,6 +249,16 @@ export class HermesClient {
     this.say(
       `[ext] connected: ${init.agentInfo?.name ?? "agent"} ${init.agentInfo?.version ?? ""} (protocol ${init.protocolVersion})`,
     );
+    const root = child.pid;
+    if ((o.platform ?? process.platform) === "win32" && root !== undefined) {
+      if (isViewerHermes(init.agentInfo?.version)) {
+        const read = o.processTable ?? readProcessTable;
+        this.viewer = read().then(
+          (rows) => (rows ? viewerPids(rows, root) : undefined),
+          () => undefined,
+        );
+      }
+    }
     return init;
   }
 
@@ -447,21 +469,17 @@ export class HermesClient {
     const platform = this.opts.platform ?? process.platform;
     const pid = child.pid;
     if (platform === "win32" && pid !== undefined && child.exitCode === null) {
-      // /T walks descendants by parent PID, so it must run while the tree is
-      // still intact. Absolute path: never let a PATH entry pick "taskkill".
-      const taskkill = path.join(
-        process.env.SystemRoot ?? "C:\\Windows",
-        "System32",
-        "taskkill.exe",
-      );
-      const ok = await new Promise<boolean>((resolve) => {
-        execFile(
-          taskkill,
-          ["/PID", String(pid), "/T", "/F"],
-          { windowsHide: true, timeout: 2000 },
-          (err) => resolve(!err),
-        );
-      });
+      // Hermes 0.2x: the whole tree (/T walks descendants by parent PID, so it
+      // must run while the tree is still intact). Hermes 1.0+: only `hermes
+      // acp`'s own processes, never its gateway. While hermes.exe still runs,
+      // the processes read at start are still its own (it waits for them).
+      let args = ["/PID", String(pid), "/T", "/F"];
+      if (this.viewer) {
+        const own = await Promise.race([this.viewer, sleep(VIEWER_WAIT_MS).then(() => undefined)]);
+        if (!own) this.say("[ext] Hermes's processes are not known: stopping hermes.exe only.");
+        args = ["/F", ...(own ?? [pid]).flatMap((p) => ["/PID", String(p)])];
+      }
+      const ok = await (this.opts.taskkill ?? runTaskkill)(args);
       if (ok || this.exited) return;
       this.say("[ext] taskkill failed — falling back to kill().");
     }
@@ -471,6 +489,14 @@ export class HermesClient {
       // gone
     }
   }
+}
+
+/** taskkill.exe by absolute path (never let a PATH entry pick "taskkill"). */
+function runTaskkill(args: readonly string[]): Promise<boolean> {
+  const taskkill = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe");
+  return new Promise<boolean>((resolve) => {
+    execFile(taskkill, [...args], { windowsHide: true, timeout: 2000 }, (err) => resolve(!err));
+  });
 }
 
 /** A short, single-line rendering of a message for the trace log. */

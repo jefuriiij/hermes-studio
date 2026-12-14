@@ -1179,6 +1179,57 @@ describe("shutdown", () => {
     await waitFor("exited", () => h.pids.every((p) => !alive(p)), 3000);
   });
 
+  // Hermes 1.0 runs chats in its gateway, which `hermes acp` may have started
+  // as its own child: a force stop must leave it (other windows chat in it).
+  function forceStop(version: string) {
+    const kills: string[][] = [];
+    const h: Harness = harness("ignoreEof", {
+      env: { FAKE_AGENT_VERSION: version },
+      client: {
+        platform: "win32",
+        processTable: async () => {
+          const root = h.pids[0] as number;
+          return [
+            { ProcessId: root, ParentProcessId: 1, CommandLine: "hermes.exe acp" },
+            {
+              ProcessId: 900001,
+              ParentProcessId: root,
+              CommandLine: "python.exe -m hermes_cli.main acp",
+            },
+            {
+              ProcessId: 900002,
+              ParentProcessId: 900001,
+              CommandLine: "python.exe main.py gateway run --quiet --idle-exit",
+            },
+            { ProcessId: 900003, ParentProcessId: 900002, CommandLine: "node mcp-server.js" },
+          ];
+        },
+        taskkill: async (args) => {
+          kills.push([...args]);
+          process.kill(h.pids[0] as number);
+          return true;
+        },
+      },
+    });
+    return { h, kills };
+  }
+
+  it("Hermes 1.0: a force stop kills hermes acp's own processes, never its gateway", async () => {
+    const { h, kills } = forceStop("1.0.3");
+    await h.ctl.send("hi");
+    await new Promise((r) => setTimeout(r, 50)); // the table is read in the background
+    await h.ctl.shutdown();
+    const root = String(h.pids[0]);
+    expect(kills).toEqual([["/F", "/PID", root, "/PID", "900001"]]);
+  });
+
+  it("Hermes 0.2x: a force stop still kills the whole tree (tools and MCP run under it)", async () => {
+    const { h, kills } = forceStop("0.22.7");
+    await h.ctl.send("hi");
+    await h.ctl.shutdown();
+    expect(kills).toEqual([["/PID", String(h.pids[0]), "/T", "/F"]]);
+  });
+
   it("kills a Hermes that ignores EOF, inside VS Code's 5 s budget", async () => {
     const h = harness("ignoreEof");
     await h.ctl.send("hi");

@@ -979,7 +979,7 @@ function onInitialize(params) {
       promptCapabilities: { image: true },
       sessionCapabilities: { fork: {}, list: {}, resume: {} },
     },
-    agentInfo: { name: "hermes-agent", version: "0.21.5" },
+    agentInfo: { name: "hermes-agent", version: process.env.FAKE_AGENT_VERSION || "0.21.5" },
     authMethods: SCENARIO === "noProvider" ? [AUTH_SETUP] : [AUTH_PROVIDER, AUTH_SETUP],
     protocolVersion: 1,
   };

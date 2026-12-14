@@ -10,6 +10,16 @@
   (`.hermes/skills`, `.agents/skills`), skills from `skills.external_dirs`, and skills that
   plugins add (such as `/openspec:propose`). It reads the list again when one of those
   places changes.
+- **Works with Hermes 1.0.** Hermes 1.0 runs your chats in a background "gateway" and
+  answers some questions in a new way:
+  - The context pop-up reads Hermes 1.0's `/context` again, in any language Hermes is set
+    to. When Hermes does not say how many messages the chat has, the pop-up leaves that row
+    out.
+  - Opening a session Hermes no longer has says so again ("Hermes no longer has that
+    session."), instead of showing an error code.
+  - If Hermes ever stops answering when Hermes Studio closes it, Hermes Studio stops only
+    its own Hermes processes. Hermes's gateway keeps running, so chats in other windows and
+    apps are not cut off. It ends by itself once nothing uses it.
 
 ## [0.6.0] - 2026-10-14
 
