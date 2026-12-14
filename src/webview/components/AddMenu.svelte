@@ -5,7 +5,14 @@
   import { outsideClick } from "$lib/outside";
   import ContextIcon from "./ContextIcon.svelte";
 
-  let { onclose }: { onclose: (why: "pick" | "escape" | "outside") => void } = $props();
+  let {
+    onclose,
+    onnote,
+  }: {
+    onclose: (why: "pick" | "escape" | "outside") => void;
+    /** A short message under the chips (Terminal with no command yet). */
+    onnote: (text: string) => void;
+  } = $props();
 
   type Kind = ContextChip["kind"];
   const ENTRIES: { kind: Kind; label: string; hint: string }[] = [
@@ -14,12 +21,35 @@
     { kind: "selection", label: "Selection", hint: "from the editor" },
     { kind: "problems", label: "Problems", hint: "errors and warnings" },
     { kind: "git", label: "Git changes", hint: "not committed yet" },
+    { kind: "terminal", label: "Terminal", hint: "last command" },
   ];
   const images = $derived(chat.context.images);
   const entries = $derived(ENTRIES.filter((e) => e.kind !== "image" || images));
   let items: HTMLElement[] = $state([]);
 
+  /** What Terminal would add now (mock board 30A): "npm test · pwsh". */
+  const terminal = $derived(chat.context.terminal);
+  /** The terminal you are in cannot report commands (cmd). */
+  const blind = $derived(chat.context.terminalBlind);
+  const hintOf = (e: (typeof ENTRIES)[number]) =>
+    e.kind !== "terminal"
+      ? e.hint
+      : terminal
+        ? `${terminal.command} · ${terminal.shell}`
+        : blind
+          ? `not in ${blind}`
+          : e.hint;
+
   function pick(kind: Kind): void {
+    if (kind === "terminal" && !terminal) {
+      onclose("pick");
+      onnote(
+        blind
+          ? `VS Code can't see the commands in "${blind}". Run the command in a PowerShell or Git Bash terminal, then try again.`
+          : "No terminal command yet. Run one in a VS Code terminal, then try again.",
+      );
+      return;
+    }
     // The host shows a picker (files, image) or adds the chip at once.
     chat.addContext(kind);
     onclose("pick");
@@ -74,7 +104,7 @@
     >
       <ContextIcon kind={e.kind} class="size-4 opacity-75" />
       <span class="flex-1 truncate">{e.label}</span>
-      <span class="shrink-0 text-small opacity-65">{e.hint}</span>
+      <span class="max-w-[60%] shrink-0 truncate text-small opacity-65" title={hintOf(e)}>{hintOf(e)}</span>
     </button>
   {/each}
   {#if images}

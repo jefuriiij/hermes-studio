@@ -294,10 +294,10 @@ describe("promptBlocks", () => {
 
 describe("isWebviewToHost: the + menu", () => {
   it("accepts the known kinds only", () => {
-    for (const kind of ["file", "selection", "problems", "git", "image"]) {
+    for (const kind of ["file", "selection", "problems", "git", "image", "terminal"]) {
       expect(isWebviewToHost({ type: "addContext", kind })).toBe(true);
     }
-    expect(isWebviewToHost({ type: "addContext", kind: "terminal" })).toBe(false);
+    expect(isWebviewToHost({ type: "addContext", kind: "shell" })).toBe(false);
     expect(isWebviewToHost({ type: "addContext" })).toBe(false);
   });
 

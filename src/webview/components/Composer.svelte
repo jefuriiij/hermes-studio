@@ -24,6 +24,7 @@
   import { post } from "$lib/vscode";
   import { tick } from "svelte";
   import AddMenu from "./AddMenu.svelte";
+  import TerminalPreview from "./TerminalPreview.svelte";
   import ContextIcon from "./ContextIcon.svelte";
   import ContextMenu from "./ContextMenu.svelte";
   import EditorChip from "./EditorChip.svelte";
@@ -150,10 +151,25 @@
     chat.menu = menu === which ? null : which;
   }
 
+  /** The Terminal chip whose preview is open, and its button (focus goes back there). */
+  let previewId = $state<string | null>(null);
+  let previewBtn: HTMLElement | undefined;
+  const previewRun = $derived(context.items.find((c) => c.id === previewId)?.terminal);
+  function openTerminal(id: string, btn: HTMLElement): void {
+    const open = menu === "terminal" && previewId === id;
+    previewId = open ? null : id;
+    previewBtn = btn;
+    chat.menu = open ? null : "terminal";
+  }
+  // The chip was removed (or sent): its preview closes.
+  $effect(() => {
+    if (menu === "terminal" && !previewRun) chat.menu = null;
+  });
+
   function closeMenu(why: "pick" | "escape" | "outside"): void {
     const which = menu;
     chat.menu = null;
-    const trigger = { model: modelChip, mode: modeChip, add: plusBtn, context: ringBtn };
+    const trigger = { model: modelChip, mode: modeChip, add: plusBtn, context: ringBtn, terminal: previewBtn };
     if (why === "escape" && which) trigger[which]?.focus();
     else if (why === "pick") chat.focusComposer();
   }
@@ -358,7 +374,9 @@
     {:else if menu === "mode"}
       <ModeMenu {meta} onclose={closeMenu} />
     {:else if menu === "add"}
-      <AddMenu onclose={closeMenu} />
+      <AddMenu onclose={closeMenu} onnote={showNote} />
+    {:else if menu === "terminal" && previewRun}
+      <TerminalPreview run={previewRun} onclose={closeMenu} />
     {:else if menu === "context"}
       <ContextMenu {meta} onclose={closeMenu} />
     {/if}
@@ -413,6 +431,22 @@
                 <ImageThumb id={c.id} />
                 <span class="truncate">{c.label}</span>
                 {#if c.size}<span class="shrink-0 text-muted tabular-nums">{c.size}</span>{/if}
+              </button>
+            {:else if c.kind === "terminal" && c.terminal}
+              <!-- Mock board 30B: click to see what Hermes gets. -->
+              <button
+                type="button"
+                class="ctx-chip-open"
+                data-menu-trigger
+                aria-label="View the output of {c.label}"
+                aria-expanded={menu === "terminal" && previewId === c.id}
+                onclick={(e) => openTerminal(c.id, e.currentTarget)}
+              >
+                <ContextIcon kind="terminal" class="size-3 opacity-75" />
+                <span class="truncate">{c.label}</span>
+                {#if c.terminal.exitCode !== undefined && c.terminal.exitCode !== 0}
+                  <span class="shrink-0 text-error">· exit {c.terminal.exitCode}</span>
+                {/if}
               </button>
             {:else}
               <ContextIcon kind={c.kind} class="size-3 opacity-75" />

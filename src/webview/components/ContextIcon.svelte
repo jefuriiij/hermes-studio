@@ -26,6 +26,8 @@
     />
   {:else if kind === "skill"}
     <path d="M8 1.5l1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5z" fill="currentColor" stroke="none" />
+  {:else if kind === "terminal"}
+    <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="M4.5 6l2 2-2 2M8.5 10.5h3" />
   {:else if kind === "problems"}
     <path d="M8 2.5l6 10.5H2z" /><path d="M8 6.5v3M8 11.3v.2" />
   {:else}

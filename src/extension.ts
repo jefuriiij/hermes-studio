@@ -35,6 +35,7 @@ import { SessionActions } from "./host/sessionActions";
 import { MemoryReview } from "./host/memoryReview";
 import { SkillsHub } from "./host/skillsHub";
 import { SkillCatalog } from "./host/skillCatalog";
+import { TerminalCapture } from "./host/terminalCapture";
 import { AttachmentService } from "./host/attachments";
 import { EditorContextService } from "./host/editorContext";
 import { FileIndex } from "./host/fileIndex";
@@ -183,10 +184,24 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   // The composer's "+" (files, selection, problems, git changes, images).
+  // The last command of each terminal, for "+" → Terminal (issue #2).
+  // `attachments` is made just below; this only calls back later.
+  const terminals = new TerminalCapture(() => postContext());
+  context.subscriptions.push(terminals);
   const attachments = new AttachmentService(
-    (items) => provider?.post({ type: "context", items, images: ctl.acceptsImages() }),
+    () => postContext(),
     () => ctl.acceptsImages(),
+    () => terminals.pick(),
   );
+  function postContext(): void {
+    provider?.post({
+      type: "context",
+      items: attachments.chips,
+      images: ctl.acceptsImages(),
+      terminal: terminals.hint,
+      terminalBlind: terminals.blind,
+    });
+  }
 
   // The "@" list's workspace paths.
   const files = new FileIndex();
@@ -458,7 +473,7 @@ export function activate(context: vscode.ExtensionContext): void {
         break;
       case "ready":
         // The provider sent the snapshot; the chips are ours to resend.
-        provider?.post({ type: "context", items: attachments.chips, images: ctl.acceptsImages() });
+        postContext();
         provider?.post({ type: "accountUsage", usage: accountUsage.snapshot });
         editorContext.republish();
         provider?.post({ type: "effort", effort: effort.snapshot });

@@ -22,6 +22,8 @@ import {
   type StoredImage,
   selectionText,
 } from "../logic/attachments";
+import { terminalLabel, terminalText } from "../logic/terminalOutput";
+import type { TerminalRun } from "../shared/protocol";
 import { FILE_EXCLUDE } from "./fileIndex";
 
 /** Enough of the built-in git extension's API (vscode.git, v1). */
@@ -50,6 +52,8 @@ export class AttachmentService {
     private readonly publish: (chips: ContextChip[]) => void,
     /** Hermes advertised promptCapabilities.image. */
     private readonly imagesAllowed: () => boolean,
+    /** The command "+" → Terminal adds (host/terminalCapture.ts). */
+    private readonly lastCommand: () => TerminalRun | undefined = () => undefined,
   ) {}
 
   get chips(): ContextChip[] {
@@ -101,6 +105,8 @@ export class AttachmentService {
         return this.addGitChanges();
       case "image":
         return this.pickImage();
+      case "terminal":
+        return this.addTerminal();
     }
   }
 
@@ -376,6 +382,27 @@ export class AttachmentService {
       label: `Git changes (${n} file${n === 1 ? "" : "s"})`,
       detail: "staged and unstaged",
       block: { type: "text", text: gitDiffText(diff) },
+    });
+  }
+
+  /** The last command you ran (mock board 30A). Once: the same run twice is one chip. */
+  private addTerminal(): void {
+    const run = this.lastCommand();
+    if (!run) {
+      // The menu says so itself when it knows; this covers a race.
+      void vscode.window.showInformationMessage(
+        "No terminal command yet. Run one in a VS Code terminal, then try again.",
+      );
+      return;
+    }
+    if (this.items.some((a) => a.terminal === run)) return;
+    const code = run.exitCode === undefined ? "exit code unknown" : `exit code ${run.exitCode}`;
+    this.push({
+      kind: "terminal",
+      label: terminalLabel(run),
+      detail: `${run.shell}: ${run.command.split(/\r?\n/)[0]}, ${code}. Click to see what Hermes gets.`,
+      terminal: run,
+      block: { type: "text", text: terminalText(run) },
     });
   }
 

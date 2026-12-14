@@ -62,7 +62,16 @@ export type HostToWebview =
   /** Scroll to a waiting approval card and focus its Deny button. */
   | { type: "focusPermission"; id: string }
   /** What the composer's "+" has gathered for the next message. */
-  | { type: "context"; items: ContextChip[]; images: boolean }
+  | {
+      type: "context";
+      items: ContextChip[];
+      images: boolean;
+      /** The command "+" → Terminal would add now (null: none captured yet). */
+      terminal?: TerminalHint | null;
+      /** With none captured: the terminal you are in, when it cannot report
+       *  commands at all (cmd has no shell integration). */
+      terminalBlind?: string | null;
+    }
   /** The picture behind an image chip (null: the host no longer has it). */
   | { type: "imagePreview"; id: string; image: ImagePreview | null }
   /** Subscription limits per provider, from `hermes usage` (the model menu). */
@@ -171,11 +180,33 @@ export interface AccountUsage {
 /** One thing the composer's "+" attached, as a chip. */
 export interface ContextChip {
   id: string;
-  kind: "file" | "selection" | "problems" | "git" | "image";
+  kind: "file" | "selection" | "problems" | "git" | "image" | "terminal";
   label: string;
   detail?: string;
   /** An image's pixel size, "461×398". */
   size?: string;
+  /** Terminal only: what Hermes gets, for the chip's preview. */
+  terminal?: TerminalRun;
+}
+
+/** A command you ran in a VS Code terminal, cleaned and cut to what Hermes
+ *  gets (logic/terminalOutput.ts). */
+export interface TerminalRun {
+  /** The terminal's name, "pwsh". */
+  shell: string;
+  command: string;
+  /** Undefined: VS Code did not say. */
+  exitCode?: number;
+  /** The end of the output, without colour codes. */
+  output: string;
+  /** Lines left out before `output`. */
+  cut: number;
+}
+
+/** The "+" menu's hint for Terminal: what it would add. */
+export interface TerminalHint {
+  command: string;
+  shell: string;
 }
 
 export interface ImagePreview {
@@ -273,6 +304,7 @@ const CONTEXT_KINDS: ReadonlySet<string> = new Set([
   "problems",
   "git",
   "image",
+  "terminal",
 ]);
 export const IMAGE_TYPES: ReadonlySet<string> = new Set([
   "image/png",

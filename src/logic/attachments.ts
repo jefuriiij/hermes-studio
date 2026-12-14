@@ -6,7 +6,9 @@
 // Hermes does NOT advertise embeddedContext, so a selection, the problems list
 // and a git diff go as TEXT blocks with a header saying what they are.
 
-export type ContextKind = "file" | "selection" | "problems" | "git" | "image";
+import type { TerminalRun } from "../shared/protocol";
+
+export type ContextKind = "file" | "selection" | "problems" | "git" | "image" | "terminal";
 
 /** What the composer shows as a chip (and the bubble after sending). */
 export interface ContextChip {
@@ -17,6 +19,8 @@ export interface ContextChip {
   detail?: string;
   /** An image's pixel size, "461×398", shown after the label. */
   size?: string;
+  /** Terminal only: what Hermes gets, for the chip's preview. */
+  terminal?: TerminalRun;
 }
 
 export type PromptBlock =

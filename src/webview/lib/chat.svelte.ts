@@ -26,6 +26,7 @@ import type {
   PathHit,
   SessionActionResult,
   SessionList,
+  TerminalHint,
 } from "$shared/protocol";
 import { takesDraft } from "./draft";
 import { isTab, type Tab } from "./panels";
@@ -188,7 +189,7 @@ class ChatStore {
   sessionsOpen = $state(false);
   #sessionsOpener: HTMLElement | null = null;
   /** The composer menu that is open, if any (the limit banner opens one too). */
-  menu = $state<"model" | "mode" | "add" | "context" | null>(null);
+  menu = $state<"model" | "mode" | "add" | "context" | "terminal" | null>(null);
   /** Hermes's saved sessions for this folder, as the host last reported them. */
   sessions = $state.raw<SessionList>({ items: [], loading: false });
   /** Chats working in the background (the pop-up marks them, on top). */
@@ -226,7 +227,13 @@ class ChatStore {
   }
 
   /** What the "+" attached to the next message. The host owns the list. */
-  context = $state.raw<{ items: ContextChip[]; images: boolean }>({ items: [], images: true });
+  context = $state.raw<{
+    items: ContextChip[];
+    images: boolean;
+    terminal: TerminalHint | null;
+    /** The terminal you are in, when it cannot report commands (cmd). */
+    terminalBlind: string | null;
+  }>({ items: [], images: true, terminal: null, terminalBlind: null });
 
   addContext(kind: ContextChip["kind"]): void {
     this.menu = null;
@@ -528,7 +535,14 @@ class ChatStore {
         if (msg.usage && typeof msg.usage.byProvider === "object") this.accountUsage = msg.usage;
         break;
       case "context":
-        if (Array.isArray(msg.items)) this.context = { items: msg.items, images: msg.images };
+        if (Array.isArray(msg.items)) {
+          this.context = {
+            items: msg.items,
+            images: msg.images,
+            terminal: msg.terminal ?? null,
+            terminalBlind: msg.terminalBlind ?? null,
+          };
+        }
         break;
       case "imagePreview": {
         const src = imageSrc(msg.image);

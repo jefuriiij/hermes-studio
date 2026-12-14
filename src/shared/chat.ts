@@ -26,7 +26,7 @@ export interface QueuedMessage {
 export interface SentChip {
   /** "editor": the file you were in, which went along on its own; "skill":
    *  the skill picked from the "/" menu (its name is the label). */
-  kind: "file" | "selection" | "problems" | "git" | "image" | "editor" | "skill";
+  kind: "file" | "selection" | "problems" | "git" | "image" | "terminal" | "editor" | "skill";
   label: string;
   /** Images only: the chip id, to ask the host for the picture. */
   id?: string;

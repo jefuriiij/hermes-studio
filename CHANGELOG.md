@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Send Hermes the last command you ran** ([#2](https://github.com/jefuriiij/hermes-studio/issues/2)).
+  **+** → **Terminal** adds the last command from the terminal you are in, with its exit
+  code and its output, so you no longer copy and paste it. The chip shows the command, and
+  the exit code in red when it failed; click it to see exactly what Hermes gets. Colors are
+  removed and a long output keeps its last 200 lines. It works in PowerShell and Git Bash
+  terminals; cmd does not tell VS Code about its commands, and the menu says so. Thanks to
+  @llaforest for the idea and a working patch.
+
 ## [0.7.0] - 2026-12-14
 
 Works with Hermes 1.0, and the "/" menu shows all your skills.
