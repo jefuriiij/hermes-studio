@@ -34,19 +34,30 @@ export function cleanTerminalOutput(raw: string): string {
     .replace(ESC2, "")
     .replace(LONE_ESC, "")
     .replace(/\r\n/g, "\n");
-  const lines = text.split("\n").map((line) => {
-    // "\r" goes back to the line's start: the last thing written there shows.
-    const parts = line.split("\r");
-    let shown = "";
-    for (const p of parts) shown = p.length >= shown.length ? p : p + shown.slice(p.length);
-    // A backspace removes the character before it.
-    let out = "";
-    for (const ch of shown.replace(CONTROL, "")) out = ch === "\b" ? out.slice(0, -1) : out + ch;
-    return out.replace(/\s+$/, "");
-  });
-  while (lines.length && !lines[0]) lines.shift();
-  while (lines.length && !lines.at(-1)) lines.pop();
-  return lines.join("\n");
+  const lines = text.replace(CONTROL, "").split("\n").map(screenLine);
+  // Index walks, not shift(): an output of many empty lines stays linear.
+  let start = 0;
+  let end = lines.length;
+  while (start < end && !lines[start]) start++;
+  while (end > start && !lines[end - 1]) end--;
+  return lines.slice(start, end).join("\n");
+}
+
+/**
+ * One line as the terminal showed it, in one pass (a progress bar can rewrite
+ * a line thousands of times): "\r" moves the cursor to the line's start and
+ * "\b" one column left; what is written next overwrites what is there.
+ */
+function screenLine(line: string): string {
+  const cells: string[] = [];
+  let col = 0;
+  for (const ch of line) {
+    if (ch === "\r") col = 0;
+    else if (ch === "\b") col = Math.max(0, col - 1);
+    else cells[col++] = ch;
+  }
+  // trimEnd, not /\s+$/: that regex is quadratic on a long run of spaces.
+  return cells.join("").trimEnd();
 }
 
 /** The end of the output, and how many lines were left out before it. */
@@ -56,11 +67,18 @@ export function tailOutput(
   maxChars = TERMINAL_CHARS,
 ): { output: string; cut: number } {
   const lines = text ? text.split("\n") : [];
-  let keep = lines.slice(-maxLines);
-  while (keep.length > 1 && keep.join("\n").length > maxChars) keep = keep.slice(1);
-  let output = keep.join("\n");
+  // From the end: whole lines while they fit (one pass), at least one line.
+  let from = lines.length;
+  let size = -1; // no "\n" before the first line kept
+  while (from > 0 && lines.length - from < maxLines) {
+    const next = size + 1 + (lines[from - 1]?.length ?? 0);
+    if (next > maxChars && from < lines.length) break;
+    size = next;
+    from--;
+  }
+  let output = lines.slice(from).join("\n");
   if (output.length > maxChars) output = output.slice(-maxChars);
-  return { output, cut: lines.length - keep.length };
+  return { output, cut: from };
 }
 
 /** One finished command, cleaned and cut to what Hermes gets. */

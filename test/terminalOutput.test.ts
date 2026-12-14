@@ -28,11 +28,33 @@ describe("terminal output as a person saw it", () => {
     );
     // A shorter rewrite leaves the end of the longer one, as a terminal does.
     expect(cleanTerminalOutput("abcdef\rXY")).toBe("XYcdef");
-    expect(cleanTerminalOutput("abc\b\bX")).toBe("aX");
+    // A backspace moves left; the next character overwrites, as on screen.
+    expect(cleanTerminalOutput("abc\b\bX")).toBe("aXc");
   });
 
   it("trims empty lines around it and spaces at line ends", () => {
     expect(cleanTerminalOutput("\n\n  hello   \r\n\r\nworld\t\n\n")).toBe("  hello\n\nworld");
+  });
+});
+
+describe("cleaning stays fast on hostile output (400 KB, the most kept)", () => {
+  const fast = (raw: string) => {
+    const t0 = performance.now();
+    cleanTerminalOutput(raw);
+    return performance.now() - t0;
+  };
+  it("a line rewritten 200,000 times over a long first write", () => {
+    expect(fast(`${"x".repeat(200_000)}${"\ry".repeat(100_000)}`)).toBeLessThan(1000);
+  });
+  it("a long run of spaces, backspaces, and empty lines", () => {
+    expect(fast(`${" ".repeat(399_999)}x`)).toBeLessThan(1000);
+    expect(fast("\b".repeat(400_000))).toBeLessThan(1000);
+    expect(fast("\n".repeat(400_000))).toBeLessThan(1000);
+  });
+  it("cutting a huge output to its end", () => {
+    const t0 = performance.now();
+    tailOutput(Array.from({ length: 200 }, () => "z".repeat(2000)).join("\n"));
+    expect(performance.now() - t0).toBeLessThan(1000);
   });
 });
 
