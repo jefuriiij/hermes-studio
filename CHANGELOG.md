@@ -23,6 +23,9 @@
   ([#2](https://github.com/jefuriiij/hermes-studio/issues/2)). Hermes Studio now loads when
   VS Code starts. Hermes itself still starts only when the chat is on screen, and the "/"
   skill list is read only once you open the chat, so VS Code does not start slower.
+- The Open Hermes Studio button in the editor toolbar, the chat's editor tab, the picture
+  next to each reply and the one on an empty chat now show the Hermes Studio logo (the blue
+  tile with the winged H) in place of the old gold H.
 
 ## [0.8.0] - 2026-12-14
 

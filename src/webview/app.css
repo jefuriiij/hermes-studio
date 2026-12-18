@@ -864,14 +864,12 @@
     background: color-mix(in srgb, var(--color-fg) 3%, transparent);
   }
 
+  /* The logo keeps its own colors, like the toolbar button: it is the brand
+     mark, so it does not follow the theme. */
   .hermes-mark {
-    display: inline-flex;
+    display: block;
     flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid color-mix(in srgb, var(--color-hermes) 40%, transparent);
-    background: color-mix(in srgb, var(--color-hermes) 14%, transparent);
-    color: var(--color-hermes);
+    forced-color-adjust: none;
   }
 
   .pill-busy {
