@@ -38,7 +38,9 @@ export function buildRows(
       r.kind === "tools" ? r.tools[0]?.turn : r.kind === "item" ? r.item.turn : undefined;
     if (turn === undefined || turn === opts.openTurn) return;
     if (r.kind === "tools" || (r.kind === "item" && isAgent(r.item))) lastOf.set(turn, i);
-    else if (lastOf.has(turn)) lastOf.set(turn, i); // a notice after the reply
+    // A notice after the reply joins it; a stop/start line does not (it
+    // marks the process, not the answer, so the footer stays above it).
+    else if (r.kind === "item" && r.item.kind !== "marker" && lastOf.has(turn)) lastOf.set(turn, i);
   });
   const out: Row[] = [];
   const endAt = new Map([...lastOf].map(([turn, i]) => [i, turn]));

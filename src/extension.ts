@@ -141,6 +141,7 @@ export function activate(context: vscode.ExtensionContext): void {
     },
     createClient: (o) => new HermesClient(o),
     trace: () => machineSetting("trace") === true,
+    autoStart,
     log,
     onStderrLine: (line) => write(`${stamp()} [hermes] ${line}`),
     // Notifications (host/notifier.ts): only when you are not looking at that
@@ -445,7 +446,16 @@ export function activate(context: vscode.ExtensionContext): void {
           case "openFolder":
             void vscode.commands.executeCommand("vscode.openFolder");
             break;
+          case "stopHermes":
+            void ctl.stopHermes();
+            break;
+          case "startHermes":
+            void ctl.startHermes();
+            break;
         }
+        break;
+      case "setAutoStart":
+        void setAutoStart(m.on);
         break;
       case "openLink":
         openLink(m.href, log);
@@ -520,6 +530,7 @@ export function activate(context: vscode.ExtensionContext): void {
         skillCatalog.want();
         provider?.post({ type: "profiles", view: profiles.view });
         profiles.want();
+        provider?.post({ type: "autoStart", on: autoStart() });
         provider?.post({
           type: "background",
           sessions: notifier?.backgroundList() ?? ctl.backgroundSessions(),
@@ -760,10 +771,20 @@ export function activate(context: vscode.ExtensionContext): void {
       vscode.commands.executeCommand("hermesStudio.panels.history"),
     ),
     vscode.commands.registerCommand("hermesStudio.restart", () => ctl.restart()),
+    vscode.commands.registerCommand("hermesStudio.stop", () => ctl.stopHermes()),
+    vscode.commands.registerCommand("hermesStudio.start", () => ctl.startHermes()),
     vscode.commands.registerCommand("hermesStudio.showLog", () => out.show(true)),
     // After fixing the path (or installing Hermes), retry without making the
     // user find the ↻ button. Only from a state that is waiting for a fix: a
     // setting edit must never kill a healthy session or a running turn.
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (!e.affectsConfiguration("hermesStudio.autoStart")) return;
+      const on = autoStart();
+      provider?.post({ type: "autoStart", on });
+      // Turned on with the chat on screen and Hermes never started: start it,
+      // as opening the chat would have.
+      if (on && provider?.visible) ctl.viewVisible();
+    }),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (!e.affectsConfiguration("hermesStudio.path")) return;
       // (From `idle` nothing to do: the next start reads the new path anyway.)
@@ -772,6 +793,19 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     { dispose: () => void ctl.shutdown() },
   );
+}
+
+/** The hermesStudio.autoStart setting (issue #4): start Hermes when the chat opens. */
+function autoStart(): boolean {
+  return machineSetting("autoStart") !== false;
+}
+
+/** The status menu's switch. Machine-scoped like every setting here: it goes
+ *  in the user settings, never a workspace's. */
+async function setAutoStart(on: boolean): Promise<void> {
+  await vscode.workspace
+    .getConfiguration("hermesStudio")
+    .update("autoStart", on, vscode.ConfigurationTarget.Global);
 }
 
 /** What an approval card is about, in a line: "Edit: src/auth/oauth.ts". */

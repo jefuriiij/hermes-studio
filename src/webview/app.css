@@ -819,6 +819,125 @@
   .p-red {
     --p: var(--vscode-charts-red, #f14c4c);
   }
+  /* The status pill (issue #4, mock board 32A): Hermes's state in its colour,
+     the menu behind the words, and a power button that stops or starts it.
+     Power, not a square: the composer's square stops a reply, not Hermes. */
+  .status-pill {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: stretch;
+    height: 22px;
+    overflow: hidden;
+    border: 1px solid color-mix(in srgb, var(--p) 45%, var(--color-hc));
+    border-radius: 11px;
+    background: color-mix(in srgb, var(--p) 12%, transparent);
+    color: color-mix(in srgb, var(--p) 55%, var(--color-fg));
+    font-size: var(--text-small);
+    font-weight: 600;
+  }
+  .status-main {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 6px 0 8px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  .status-main:hover,
+  .status-main[aria-expanded="true"] {
+    background: color-mix(in srgb, var(--p) 16%, transparent);
+  }
+  .status-power {
+    display: inline-flex;
+    width: 24px;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-left: 1px solid color-mix(in srgb, var(--p) 45%, var(--color-hc));
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+  .status-power.is-stop:hover {
+    background: color-mix(in srgb, var(--color-error) 18%, transparent);
+    color: var(--color-error);
+  }
+  .status-power.is-start {
+    color: var(--color-success);
+  }
+  .status-power.is-start:hover {
+    background: color-mix(in srgb, var(--color-success) 18%, transparent);
+  }
+  .status-main:focus-visible,
+  .status-power:focus-visible {
+    outline: 1px solid var(--color-focus);
+    outline-offset: -2px;
+  }
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    border: 1px solid var(--color-hc);
+    border-radius: 50%;
+    background: var(--p);
+  }
+  .status-dot.is-hollow {
+    border: 1.5px solid var(--p);
+    background: transparent;
+  }
+  .s-ok {
+    --p: var(--color-success);
+  }
+  .s-busy {
+    --p: var(--color-progress);
+  }
+  .s-warn {
+    --p: var(--color-warning);
+  }
+  .s-error {
+    --p: var(--color-error);
+  }
+  .s-muted {
+    --p: var(--color-muted);
+  }
+  /* The status menu's "Start when the chat opens" switch. */
+  .switch {
+    position: relative;
+    width: 28px;
+    height: 16px;
+    flex-shrink: 0;
+    border: 1px solid var(--color-hc);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--color-fg) 25%, transparent);
+  }
+  .switch.is-on {
+    background: var(--color-btn);
+  }
+  .switch::after {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--color-btn-fg);
+    content: "";
+    transition: left 0.15s ease;
+  }
+  .switch.is-on::after {
+    left: 14px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .switch::after {
+      transition: none;
+    }
+  }
+
   .ctx-chip-skill {
     border-color: color-mix(in srgb, var(--color-hermes) 35%, transparent);
     background: color-mix(in srgb, var(--color-hermes) 14%, transparent);
@@ -870,24 +989,6 @@
     display: block;
     flex-shrink: 0;
     forced-color-adjust: none;
-  }
-
-  .pill-busy {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 22px;
-    padding: 0 9px;
-    border: 1px solid var(--color-hc);
-    border-radius: 11px;
-    background: color-mix(in srgb, var(--color-progress) 16%, transparent);
-    color: var(--color-link);
-    font-size: var(--text-small);
-    font-weight: 600;
-  }
-  .pill-warn {
-    background: color-mix(in srgb, var(--color-warning) 16%, transparent);
-    color: var(--color-warning);
   }
 
   /* The view's tabs: Chat and the Hermes panels. */

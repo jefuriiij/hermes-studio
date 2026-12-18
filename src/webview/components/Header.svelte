@@ -4,20 +4,13 @@
   import { describeConnection, type Tone } from "$lib/format";
   import { post } from "$lib/vscode";
   import { profileColor } from "$shared/profiles";
+  import HermesMenu from "./HermesMenu.svelte";
   import ProfileMenu from "./ProfileMenu.svelte";
 
   /** `waiting`: an approval card is waiting for the user. */
   let { meta, waiting = false }: { meta: ChatMeta; waiting?: boolean } = $props();
 
   const view = $derived(describeConnection(meta.connection, meta.busy));
-
-  const DOT: Record<Tone, string> = {
-    muted: "bg-muted",
-    busy: "bg-progress animate-pulse",
-    ok: "bg-success",
-    warn: "bg-warning",
-    error: "bg-error",
-  };
 
   const statusTitle = $derived.by(() => {
     const parts: string[] = [];
@@ -31,9 +24,30 @@
   // The folder's Hermes profile (issue #3, mock board 31A): shown only with
   // two profiles or more, so one-profile setups look as they always did.
   const profiles = $derived(chat.profiles && chat.profiles.profiles.length > 1 ? chat.profiles : null);
+  /** A reply runs, here or in the background: switching or stopping ends it. */
   const profileBusy = $derived(
     meta.busy || chat.background.some((b) => b.state === "working" || b.state === "waiting"),
   );
+
+  // The status pill (issue #4, mock board 32A). Waiting on an approval
+  // overrides Working: Hermes is blocked on YOU.
+  const needsYou = $derived(waiting && meta.busy);
+  const pillTone = $derived<Tone>(needsYou ? "warn" : view.tone);
+  const pillText = $derived(needsYou ? "Needs you" : view.text);
+  const running = $derived(meta.connection.state === "ready" || meta.connection.state === "starting");
+  /** Not started, or stopped by you: a hollow dot. */
+  const hollow = $derived(meta.connection.state === "off" || meta.connection.state === "idle");
+  /** No power button where a fix comes first: those states have their own button. */
+  const power = $derived(!["noFolder", "notFound", "setupNeeded"].includes(meta.connection.state));
+  const powerLabel = $derived(
+    running ? (profileBusy ? "Stop Hermes (ends the reply in progress)" : "Stop Hermes") : "Start Hermes",
+  );
+  let statusOpen = $state(false);
+  let statusBtn: HTMLButtonElement | undefined = $state();
+  function closeStatus(why: "pick" | "escape" | "outside"): void {
+    statusOpen = false;
+    if (why === "escape") statusBtn?.focus();
+  }
   let profileOpen = $state(false);
   let profileBtn: HTMLButtonElement | undefined = $state();
   function closeProfile(why: "pick" | "escape" | "outside"): void {
@@ -114,26 +128,47 @@
         {/if}
       </button>
     {/if}
-    <!-- Working gets a filled pill: it is the one state that changes while you
-         watch. Every other state is a dot and a word. Waiting on an approval
-         overrides Working: Hermes is blocked on YOU. -->
-    {#if waiting && meta.busy}
-      <span class="pill-busy pill-warn shrink-0" role="status">
-        <span class="size-2 shrink-0 animate-pulse rounded-full bg-warning" aria-hidden="true"></span>
-        Needs you
-      </span>
-    {:else}
-      <span
-        class={view.tone === "busy" ? "pill-busy shrink-0" : "flex shrink-0 items-center gap-1.5 text-small text-muted"}
-        role="status"
-        title={statusTitle}
+    <!-- The words open the menu; the power button stops or starts Hermes. -->
+    <span class={["status-pill", `s-${pillTone}`]}>
+      <button
+        bind:this={statusBtn}
+        type="button"
+        class="status-main"
+        aria-haspopup="menu"
+        aria-expanded={statusOpen}
+        aria-label="Hermes: {pillText}"
+        title={statusTitle ?? "Hermes for this window"}
+        data-menu-trigger
+        onclick={() => (statusOpen = !statusOpen)}
       >
-        <span class={["size-2 shrink-0 rounded-full border border-hc", DOT[view.tone]]} aria-hidden="true"
+        <span
+          class={["status-dot", hollow && "is-hollow", (pillTone === "busy" || needsYou) && "animate-pulse"]}
+          aria-hidden="true"
         ></span>
-        {view.text}
-      </span>
-    {/if}
+        <span role="status">{pillText}</span>
+        <svg class="size-2.5 shrink-0" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+      {#if power}
+        <button
+          type="button"
+          class={["status-power", running ? "is-stop" : "is-start"]}
+          aria-label={powerLabel}
+          title={powerLabel}
+          onclick={() => (running ? chat.stopHermes() : chat.startHermes())}
+        >
+          <svg class="size-3" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M8 2.2v5.3M4.6 4.4a5 5 0 1 0 6.8 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+        </button>
+      {/if}
+    </span>
   </div>
+
+  {#if statusOpen}
+    <HermesMenu {meta} busy={profileBusy} onclose={closeStatus} />
+  {/if}
 
   {#if profiles && profileOpen}
     <ProfileMenu view={profiles} folder={meta.folder ?? "this folder"} busy={profileBusy} onclose={closeProfile} />

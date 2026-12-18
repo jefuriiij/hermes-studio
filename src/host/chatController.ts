@@ -102,6 +102,9 @@ export interface ControllerDeps {
   ): void;
   /** The chats working in the background changed (the Sessions pop-up marks them). */
   onBackgroundChange?(sessions: BackgroundSession[]): void;
+  /** The hermesStudio.autoStart setting: start Hermes when the chat opens
+   *  (issue #4). Absent: always. */
+  autoStart?(): boolean;
   now(): number;
 }
 
@@ -195,6 +198,8 @@ interface Loading {
   sessionId: string;
   /** Updates replayed so far; 0 plus an empty answer means Hermes lacks the id. */
   replayed: number;
+  /** Counted but not shown: the chat is on screen already (Start after Stop). */
+  quiet?: boolean;
 }
 
 export interface SessionPage {
@@ -258,6 +263,9 @@ export class ChatController {
   private readonly diffs = new Map<string, { path: string; oldText: string; newText: string }>();
   private crashTimes: number[] = [];
   private autoStartBlocked = false;
+  /** The session the user stopped Hermes in (issue #4). The next start loads
+   *  it again, without its replay: that chat is still on screen. */
+  private resume?: string;
   private disposed = false;
   private shutdownPromise?: Promise<void>;
 
@@ -280,6 +288,8 @@ export class ChatController {
   viewVisible(): void {
     if (this.disposed || this.client || this.session) return;
     if (this._model.meta.connection.state !== "idle") return;
+    // Auto start off (issue #4): Hermes waits for Start or a message.
+    if (this.deps.autoStart && !this.deps.autoStart()) return;
     void this.ensureSession().catch(() => undefined);
   }
 
@@ -568,6 +578,7 @@ export class ChatController {
     return this.mutex.run(async () => {
       await this.leaveCurrentTurn();
       this.session = undefined;
+      this.resume = undefined;
       this.limitPrompt = undefined;
       // Clear FIRST: the new session's first notifications can arrive before
       // session/new resolves, and a later clear would wipe them.
@@ -722,6 +733,7 @@ export class ChatController {
         return;
       }
       await this.leaveCurrentTurn();
+      this.resume = undefined;
       const folder = this.deps.folder();
       if (!folder) {
         this.setConnection({ state: "noFolder" });
@@ -815,6 +827,7 @@ export class ChatController {
       this.session = undefined;
       this.pendingSession = undefined;
       this.loading = undefined;
+      this.resume = undefined;
       this.autoStartBlocked = false;
       this.crashTimes = [];
       if (old) await this.retireClient(old);
@@ -831,9 +844,54 @@ export class ChatController {
       } else if (this._model.items.length > 0 || dropped > 0) {
         this.notice(
           "info",
-          `Restarted Hermes — this is a new session.${backgroundStopped(dropped)}`,
+          `Restarted Hermes. This is a new session.${backgroundStopped(dropped)}`,
         );
       }
+      await this.openSession().catch(() => undefined);
+    });
+  }
+
+  /**
+   * Stop Hermes for this window (issue #4: the status pill's power button).
+   * The chat stays on screen to read; Start, or the next message, brings
+   * Hermes back in the same session. A reply in progress ends, and so do the
+   * chats working in the background. Hermes's gateway is not touched: the
+   * desktop app and the bots use it too (the process tree-kill spares it).
+   */
+  stopHermes(): Promise<void> {
+    this.withdrawPendingTurn();
+    this.handBackQueue();
+    return this.mutex.run(async () => {
+      const old = this.client;
+      if (!old) return; // nothing runs
+      await this.stopAndSettle();
+      const dropped = this.dropParked();
+      const live = this.session?.clientId === old.id ? this.session.id : undefined;
+      this.client = undefined;
+      this.session = undefined;
+      this.pendingSession = undefined;
+      this.loading = undefined;
+      this.autoStartBlocked = false;
+      this.crashTimes = [];
+      const at = this.deps.now();
+      // An empty chat has nothing to come back to: Start opens a new one.
+      const chat = this._model.items.length > 0;
+      this.resume = chat ? live : undefined;
+      if (chat) this.marker("stopped", at);
+      if (dropped > 0) this.notice("info", backgroundStopped(dropped).trim());
+      this.setConnection({ state: "off", at }, chat ? {} : { sessionId: null });
+      await this.retireClient(old);
+    });
+  }
+
+  /** Start Hermes again (Start, the power button, the menu: issue #4). After a
+   *  crash or an error it is Restart: that session is not picked up again. */
+  startHermes(): Promise<void> {
+    const s = this._model.meta.connection.state;
+    if (s === "stopped" || s === "error") return this.restart();
+    return this.mutex.run(async () => {
+      if (this.client?.alive || this.disposed) return;
+      this.autoStartBlocked = false;
       await this.openSession().catch(() => undefined);
     });
   }
@@ -985,6 +1043,12 @@ export class ChatController {
     }
 
     const client = await this.ensureClient(folder);
+    const resume = this.resume;
+    if (resume) {
+      this.resume = undefined;
+      const back = await this.resumeSession(client, folder, resume);
+      if (back) return back;
+    }
 
     // Session-scoped header state belongs to the session being replaced: clear
     // it now (plan §5.1). The new session's own usage/title are buffered while
@@ -1032,6 +1096,43 @@ export class ChatController {
     }
   }
 
+  /**
+   * Under the mutex. Load the session the user stopped Hermes in (issue #4)
+   * without showing its replay: that chat is still on screen as it was.
+   * Undefined if Hermes no longer has it: the caller opens a new session, and
+   * the chat says so.
+   */
+  private async resumeSession(
+    client: HermesClient,
+    folder: { path: string; name: string },
+    sessionId: string,
+  ): Promise<Session | undefined> {
+    this.setConnection({ state: "starting", detail: "Opening this chat again…" });
+    const loading: Loading = { clientId: client.id, sessionId, replayed: 0, quiet: true };
+    this.loading = loading;
+    try {
+      const res = await client.loadSession(folder.path, sessionId);
+      if (this.client !== client) throw new Error("Hermes restarted");
+      if (!res?.models && loading.replayed === 0) throw new SessionGone();
+      const session = { id: sessionId, clientId: client.id };
+      this.session = session;
+      this.setConnection(
+        { state: "ready" },
+        { ...sessionSettings(res), folder: folder.name, sessionId },
+      );
+      // A message on its way shows that the chat went on; Start shows it here.
+      if (!this.turn) this.marker("started", this.deps.now());
+      return session;
+    } catch (e) {
+      if (this.client !== client || !client.alive) throw e;
+      this.deps.log(`[ext] could not open session ${sessionId} again: ${errorText(e)}`);
+      this.notice("warning", "Hermes no longer has this chat, so a new session starts here.");
+      return undefined;
+    } finally {
+      if (this.loading === loading) this.loading = undefined;
+    }
+  }
+
   /** Must be called under the mutex. The running client, or a newly started one. */
   private async ensureClient(folder: { path: string; name: string }): Promise<HermesClient> {
     const running = this.client;
@@ -1050,7 +1151,12 @@ export class ChatController {
     this.setConnection({ state: "starting", detail: "Starting Hermes…" }, { folder: folder.name });
     try {
       const init = await client.start();
-      this.apply([{ op: "meta", patch: { agentVersion: init.agentInfo?.version } }]);
+      this.apply([
+        {
+          op: "meta",
+          patch: { agentVersion: init.agentInfo?.version, startedAt: this.deps.now() },
+        },
+      ]);
       return client;
     } catch (e) {
       // The failed start's own cleanup may already have cleared this.client
@@ -1096,7 +1202,7 @@ export class ChatController {
     const loading = this.loading;
     if (loading && loading.clientId === client.id && loading.sessionId === sessionId) {
       loading.replayed++;
-      this.applyReplayUpdate(update);
+      if (!loading.quiet) this.applyReplayUpdate(update);
       return;
     }
     const parked = this.parked.get(sessionId);
@@ -1692,6 +1798,16 @@ export class ChatController {
           turn: this._model.meta.turn,
           ...(action ? { action } : {}),
         },
+      },
+    ]);
+  }
+
+  /** A line across the chat: Hermes stopped, or started again (issue #4). */
+  private marker(event: "stopped" | "started", at: number): void {
+    this.apply([
+      {
+        op: "add",
+        item: { kind: "marker", id: this.newId("marker~"), event, at, turn: this._model.meta.turn },
       },
     ]);
   }

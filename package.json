@@ -137,6 +137,16 @@
         "icon": "$(debug-restart)"
       },
       {
+        "command": "hermesStudio.stop",
+        "title": "Stop Hermes",
+        "category": "Hermes Studio"
+      },
+      {
+        "command": "hermesStudio.start",
+        "title": "Start Hermes",
+        "category": "Hermes Studio"
+      },
+      {
         "command": "hermesStudio.showLog",
         "title": "Show Log",
         "category": "Hermes Studio"
@@ -260,6 +270,12 @@
           "default": true,
           "scope": "machine",
           "markdownDescription": "On Windows, also show a Windows notification while VS Code is not the front window. A click brings VS Code back to the chat. Needs `#hermesStudio.notifications#`."
+        },
+        "hermesStudio.autoStart": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Start Hermes when the chat opens. When off, Hermes waits until you press **Start** or send a message. You can also stop and start Hermes from the status pill in the chat header."
         }
       }
     }

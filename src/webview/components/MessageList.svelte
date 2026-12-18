@@ -12,6 +12,7 @@
   import HermesMark from "./HermesMark.svelte";
   import LearnedRow from "./LearnedRow.svelte";
   import Markdown from "./Markdown.svelte";
+  import MarkerItem from "./MarkerItem.svelte";
   import NoticeItem from "./NoticeItem.svelte";
   import PermissionCard from "./PermissionCard.svelte";
   import ReplyEnd from "./ReplyEnd.svelte";
@@ -23,6 +24,12 @@
 
   // A finished reply ends with its changed files and footer (mock board 23).
   const rows = $derived(buildRows(items, { ends: true, ...(meta.busy ? { openTurn: meta.turn } : {}) }));
+
+  /** Hermes is not running and will not start by itself (issue #4): an empty
+   *  chat offers Start in place of the welcome. */
+  const notRunning = $derived(
+    meta.connection.state === "off" || (meta.connection.state === "idle" && !chat.autoStart),
+  );
 
   /** An empty chat with Hermes ready: the moment to offer the recent sessions. */
   const welcoming = $derived(items.length === 0 && meta.connection.state === "ready");
@@ -147,6 +154,18 @@
       <HermesMark size={40} />
       {#if meta.connection.state === "noFolder"}
         <p class="mt-1">Open a folder to chat with Hermes.</p>
+      {:else if notRunning}
+        <p class="mt-1 text-[1.25em] font-semibold text-fg">Hermes is not running</p>
+        <p class="max-w-80">
+          {meta.connection.state === "off"
+            ? "You stopped it. It starts again when you need it."
+            : "Auto start is off, so Hermes waits until you need it."}
+        </p>
+        <button type="button" class="btn btn-primary pointer-events-auto mt-2 gap-1.5" onclick={() => chat.startHermes()}>
+          <svg class="size-3" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.8v10.4l8-5.2z" fill="currentColor" /></svg>
+          Start Hermes
+        </button>
+        <p class="text-small">or just send a message</p>
       {:else}
         <p class="mt-1 text-[1.25em] font-semibold text-fg">What should Hermes work on?</p>
         <p>
@@ -263,6 +282,8 @@
           </div>
         {:else if row.item.kind === "summary"}
           <SummaryItem text={row.item.text} />
+        {:else if row.item.kind === "marker"}
+          <MarkerItem event={row.item.event} at={row.item.at} />
         {:else if row.item.kind === "notice"}
           <NoticeItem level={row.item.level} text={row.item.text} action={row.item.action} />
         {:else if row.item.kind === "permission"}

@@ -93,6 +93,8 @@ class ChatStore {
   #catalog = $state.raw<SlashSkill[] | null>(null);
   /** Hermes's profiles and this folder's (null: not read yet). */
   profiles = $state.raw<ProfilesView | null>(null);
+  /** The hermesStudio.autoStart setting: Hermes starts when the chat opens. */
+  autoStart = $state(true);
 
   /** The "/" menu's skills: Hermes's own list for this folder (project and
    *  plugin skills too), else the skills folder the panels read. */
@@ -241,6 +243,18 @@ class ChatStore {
   /** The header's profile menu: Hermes again, in this profile, for this folder. */
   setProfile(name: string): void {
     post({ type: "setProfile", name });
+  }
+
+  /** The status pill and its menu (issue #4). */
+  stopHermes(): void {
+    post({ type: "action", action: "stopHermes" });
+  }
+  startHermes(): void {
+    post({ type: "action", action: "startHermes" });
+  }
+  setAutoStart(on: boolean): void {
+    this.autoStart = on; // the switch moves now; the host's answer confirms it
+    post({ type: "setAutoStart", on });
   }
 
   addContext(kind: ContextChip["kind"]): void {
@@ -494,6 +508,9 @@ class ChatStore {
           msg.view && Array.isArray(msg.view.profiles) && typeof msg.view.current === "string"
             ? msg.view
             : null;
+        break;
+      case "autoStart":
+        this.autoStart = msg.on !== false;
         break;
       case "panels":
         if (msg.view && typeof msg.view === "object" && Array.isArray(msg.view.learning?.items)) {

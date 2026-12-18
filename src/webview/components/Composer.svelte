@@ -36,6 +36,9 @@
 
   let { meta }: { meta: ChatMeta } = $props();
 
+  /** Stopped by you, with a chat to go back to: the Start bar on top. */
+  const stoppedBar = $derived(meta.connection.state === "off" && chat.model.items.length > 0);
+
   let modelChip: HTMLButtonElement | undefined = $state();
   let modeChip: HTMLButtonElement | undefined = $state();
   let plusBtn: HTMLButtonElement | undefined = $state();
@@ -353,10 +356,26 @@
 <!-- @container: where the current-file chip goes depends on the composer's
      width (the bottom row when there is room, like Claude; else the chips row). -->
 <form class="@container mx-auto w-full max-w-4xl shrink-0 px-3 pb-3" {onsubmit} {ondragenter} {ondragover} {ondragleave} {ondrop}>
+  {#if stoppedBar}
+    <!-- Stopped by you (issue #4, mock board 32B): the chat above stays to
+         read, and this bar sits on the composer with the way back. -->
+    <div
+      class="flex items-center gap-2 rounded-t-[10px] border border-b-0 border-input-border bg-widget py-1.5 pr-1.5 pl-3 text-small"
+      role="status"
+    >
+      <span class="size-2 shrink-0 rounded-full border-[1.5px] border-muted" aria-hidden="true"></span>
+      <span class="min-w-0 flex-1">Hermes is stopped. This chat is saved.</span>
+      <button type="button" class="btn btn-primary h-6 gap-1 px-2.5" onclick={() => chat.startHermes()}>
+        <svg class="size-2.5" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.8v10.4l8-5.2z" fill="currentColor" /></svg>
+        Start
+      </button>
+    </div>
+  {/if}
   <!-- The outline (and the mode chip) take the edit mode's colour (mock board 21). -->
   <div
     class={[
       "composer-box relative flex flex-col rounded-[10px] border border-input-border bg-input text-input-fg focus-within:outline-1 focus-within:-outline-offset-1",
+      stoppedBar && "rounded-t-none",
       dragDepth > 0 && "outline-2 -outline-offset-2 outline-focus",
     ]}
     style:--mode-tone={modeTone(meta.mode)}
@@ -507,7 +526,7 @@
       aria-autocomplete="list"
       rows="1"
       aria-label="Message Hermes"
-      placeholder={composerPlaceholder(meta)}
+      placeholder={composerPlaceholder(meta, chat.autoStart)}
       class={[
         "relative block max-h-[40vh] min-h-[calc(2lh+14px)] w-full resize-none bg-transparent px-3 pt-2.5 pb-1 field-sizing-content outline-none scrollbar-gutter-stable placeholder:text-placeholder",
         mentioned && "text-transparent caret-input-fg",

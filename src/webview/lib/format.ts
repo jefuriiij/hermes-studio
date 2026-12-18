@@ -132,6 +132,9 @@ export function describeConnection(c: Connection, busy: boolean): ConnectionView
       return busy
         ? { text: "Working…", tone: "busy", buttons: [] }
         : { text: "Ready", tone: "ok", buttons: [] };
+    case "off":
+      // Stopped by you (issue #4): the status pill and the chat offer Start.
+      return { text: "Stopped", tone: "muted", buttons: [] };
     case "setupNeeded":
       return {
         text: "Setup needed",
@@ -183,6 +186,11 @@ export function describeConnection(c: Connection, busy: boolean): ConnectionView
   }
 }
 
+/** A time of day, as the clock in the corner says it: "10:42 AM", "10:42". */
+export function clock(ms: number): string {
+  return new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
 /** States in which a send cannot possibly work until the user fixes something
  *  (or, while a model switch runs, until it is done). */
 export function canSend(meta: ChatMeta): boolean {
@@ -190,10 +198,16 @@ export function canSend(meta: ChatMeta): boolean {
   return s !== "noFolder" && s !== "notFound" && s !== "setupNeeded" && !meta.switchingModel;
 }
 
-/** The composer placeholder doubles as the reason Send is disabled. */
-export function composerPlaceholder(meta: ChatMeta): string {
+/** The composer placeholder doubles as the reason Send is disabled.
+ *  `autoStart`: the setting; off, an unstarted Hermes waits for a message. */
+export function composerPlaceholder(meta: ChatMeta, autoStart = true): string {
   if (meta.switchingModel) return `Switching to ${meta.switchingModel}…`;
   switch (meta.connection.state) {
+    case "off":
+      return "Send a message to start Hermes again";
+    case "idle":
+      if (!autoStart) return "Send a message to start Hermes";
+      return "Ask Hermes… (@ to add a file, / for skills)";
     case "noFolder":
       return "Open a folder to chat with Hermes";
     case "notFound":

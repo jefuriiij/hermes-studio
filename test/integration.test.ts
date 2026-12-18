@@ -81,6 +81,8 @@ function harness(
     answer?: (n: number) => string | undefined | "hold";
     /** Workspace folder path (default: a fresh temp dir). */
     folder?: string;
+    /** The hermesStudio.autoStart setting (default: on). */
+    autoStart?: () => boolean;
   } = {},
 ): Harness {
   const dir = mkdtempSync(join(tmpdir(), "hs-int-"));
@@ -147,6 +149,7 @@ function harness(
     onBackgroundChange: (list) => bg.lists.push(list),
     onTurnDone: (d) => bg.turns.push(d),
     onQueueReturned: (items) => bg.returned.push(...items.map((q) => q.text)),
+    ...(opts.autoStart ? { autoStart: opts.autoStart } : {}),
     now: () => Date.now(),
   };
   const ctl = new ChatController(deps);
@@ -1104,7 +1107,7 @@ describe("chats working in the background", () => {
     expect(h.bg.lists.at(-1)).toEqual([]);
     expect(h.bg.done).toEqual([]);
     expect(texts(h, "notice")).toEqual([
-      "Restarted Hermes — this is a new session. The chat working in the background stopped too.",
+      "Restarted Hermes. This is a new session. The chat working in the background stopped too.",
     ]);
   });
 });
@@ -1308,7 +1311,7 @@ describe("code review regressions", () => {
     await waitFor("streaming", () => texts(h, "assistant").join("").length > 0);
     await h.ctl.restart();
     await turn;
-    expect(texts(h, "notice")).toEqual(["Restarted Hermes — this is a new session."]);
+    expect(texts(h, "notice")).toEqual(["Restarted Hermes. This is a new session."]);
   });
 
   // F1: Stop during a /queue'd prompt's nested turn: Hermes still carries the
@@ -1367,5 +1370,125 @@ describe("code review regressions", () => {
     await h.ctl.send("hi");
     const n = items(h).find((i) => i.kind === "notice");
     expect(n).toMatchObject({ level: "error", action: "newChat" });
+  });
+});
+
+describe("stop and start Hermes (issue #4)", () => {
+  const kinds = (h: Harness) =>
+    items(h).map((i) => (i.kind === "marker" ? `marker:${i.event}` : i.kind));
+
+  it("Stop keeps the chat; Start picks the same session up again, without replaying it", async () => {
+    const h = harness("stream");
+    await h.ctl.openSaved(SEEDED);
+    const before = kinds(h);
+    const pid = h.pids[0] as number;
+
+    await h.ctl.stopHermes();
+    expect(h.ctl.model.meta.connection.state).toBe("off");
+    expect(h.ctl.model.meta.sessionId).toBe(SEEDED);
+    expect(kinds(h)).toEqual([...before, "marker:stopped"]);
+    await waitFor("the process gone", () => !alive(pid));
+    expect(h.ctl.working).toBe(false);
+
+    await h.ctl.startHermes();
+    expect(h.ctl.model.meta).toMatchObject({ connection: { state: "ready" }, sessionId: SEEDED });
+    // The replay is not shown again: the chat on screen is that session.
+    expect(kinds(h)).toEqual([...before, "marker:stopped", "marker:started"]);
+    expect(methods(h).filter((m) => m === "session/load")).toHaveLength(2);
+    expect(methods(h)).not.toContain("session/new");
+    expect(h.mirror()).toEqual(h.ctl.model);
+
+    await h.ctl.send("and add a test");
+    const prompt = h.log().find((l) => l.msg?.method === "session/prompt");
+    expect(prompt?.msg?.params?.sessionId).toBe(SEEDED);
+  });
+
+  it("a message after Stop starts Hermes again in the same session", async () => {
+    const h = harness("stream");
+    await h.ctl.openSaved(SEEDED);
+    await h.ctl.stopHermes();
+    await h.ctl.send("go on");
+    const prompt = h.log().find((l) => l.msg?.method === "session/prompt");
+    expect(prompt?.msg?.params?.sessionId).toBe(SEEDED);
+    // The message itself shows the chat went on: no "started again" line.
+    expect(kinds(h)).not.toContain("marker:started");
+    expect(h.ctl.model.meta.connection.state).toBe("ready");
+  });
+
+  it("a session Hermes no longer has: Start says so and opens a new one", async () => {
+    const h = harness("stream");
+    await h.ctl.send("hello"); // the fake keeps it in memory only
+    const id = h.ctl.model.meta.sessionId;
+    await h.ctl.stopHermes();
+    await h.ctl.startHermes();
+    expect(texts(h, "notice")).toEqual([
+      "Hermes no longer has this chat, so a new session starts here.",
+    ]);
+    expect(h.ctl.model.meta.connection.state).toBe("ready");
+    expect(h.ctl.model.meta.sessionId).toBeTruthy();
+    expect(h.ctl.model.meta.sessionId).not.toBe(id);
+  });
+
+  it("Stop during a reply ends it, with no carry-over notice", async () => {
+    const h = harness("slow", { env: { FAKE_AGENT_CHUNK_MS: "30" } });
+    const turn = h.ctl.send("write a long essay");
+    await waitFor("streaming", () => texts(h, "assistant").join("").length > 0);
+    await h.ctl.stopHermes();
+    await turn;
+    expect(h.ctl.model.meta).toMatchObject({ busy: false, connection: { state: "off" } });
+    expect(texts(h, "notice")).not.toContain(STOPPED_NOTICE);
+    expect(kinds(h).at(-1)).toBe("marker:stopped");
+  });
+
+  it("Stop also ends the chats working in the background, and says so", async () => {
+    const h = harness("slow", { env: { FAKE_AGENT_CHUNK_MS: "40" } });
+    const turn = h.ctl.send("long task");
+    await waitFor("streaming", () => texts(h, "assistant").join("").length > 0);
+    await h.ctl.newChat();
+    await h.ctl.stopHermes();
+    await turn;
+    expect(h.ctl.backgroundSessions()).toEqual([]);
+    expect(h.bg.done).toEqual([]);
+    expect(texts(h, "notice")).toEqual(["The chat working in the background stopped too."]);
+  });
+
+  it("an empty chat: Stop leaves no line, and Start opens a new session", async () => {
+    const h = harness("stream");
+    h.ctl.viewVisible();
+    await waitFor("ready", () => h.ctl.model.meta.connection.state === "ready");
+    await h.ctl.stopHermes();
+    expect(items(h)).toEqual([]);
+    expect(h.ctl.model.meta.sessionId).toBeUndefined();
+    await h.ctl.startHermes();
+    expect(h.ctl.model.meta.connection.state).toBe("ready");
+    expect(methods(h).filter((m) => m === "session/new")).toHaveLength(2);
+    expect(items(h)).toEqual([]);
+  });
+
+  it("Restart after Stop is a new session, not the stopped one", async () => {
+    const h = harness("stream");
+    await h.ctl.openSaved(SEEDED);
+    await h.ctl.stopHermes();
+    await h.ctl.restart();
+    expect(h.ctl.model.meta.connection.state).toBe("ready");
+    expect(h.ctl.model.meta.sessionId).not.toBe(SEEDED);
+  });
+
+  it("Stop with nothing running does nothing", async () => {
+    const h = harness("stream");
+    await h.ctl.stopHermes();
+    expect(h.ctl.model.meta.connection.state).toBe("idle");
+    expect(h.pids).toEqual([]);
+  });
+
+  it("auto start off: opening the chat leaves Hermes off; a message starts it", async () => {
+    const h = harness("stream", { autoStart: () => false });
+    h.ctl.viewVisible();
+    await new Promise((r) => setTimeout(r, 200));
+    expect(h.ctl.model.meta.connection.state).toBe("idle");
+    expect(h.pids).toEqual([]);
+    await h.ctl.send("hello");
+    expect(h.ctl.model.meta.connection.state).toBe("ready");
+    expect(texts(h, "assistant").length).toBeGreaterThan(0);
   });
 });

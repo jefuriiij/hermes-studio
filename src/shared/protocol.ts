@@ -91,6 +91,8 @@ export type HostToWebview =
   | { type: "skills"; skills: SlashSkill[] | null }
   /** Hermes's profiles and the one this folder uses (null: not read yet). */
   | { type: "profiles"; view: ProfilesView | null }
+  /** The hermesStudio.autoStart setting: start Hermes when the chat opens. */
+  | { type: "autoStart"; on: boolean }
   /** The chats working in the background, whenever that changes. */
   | { type: "background"; sessions: BackgroundSession[] }
   /** A rename or delete from the Sessions pop-up finished (or was refused). */
@@ -220,7 +222,15 @@ export interface ImagePreview {
   data: string;
 }
 
-export type WebviewAction = "restart" | "setup" | "setPath" | "showLog" | "openFolder";
+/** `stopHermes` / `startHermes`: the header's status pill and its menu (issue #4). */
+export type WebviewAction =
+  | "restart"
+  | "setup"
+  | "setPath"
+  | "showLog"
+  | "openFolder"
+  | "stopHermes"
+  | "startHermes";
 
 export type WebviewToHost =
   | { type: "ready" }
@@ -272,6 +282,8 @@ export type WebviewToHost =
   | { type: "refreshPanels" }
   /** The header's profile menu: use this Hermes profile in this folder. */
   | { type: "setProfile"; name: string }
+  /** The status menu's "Start when the chat opens" switch. */
+  | { type: "setAutoStart"; on: boolean }
   /** The Memory tab's buttons: approve one proposal (if any), then reject
    *  these — only once the approve worked ("Use this one" of 3 versions). */
   | { type: "memoryReview"; approve?: string; reject: string[] }
@@ -326,6 +338,8 @@ const ACTIONS: ReadonlySet<string> = new Set<WebviewAction>([
   "setPath",
   "showLog",
   "openFolder",
+  "stopHermes",
+  "startHermes",
 ]);
 
 /** Upper bound for one prompt from the composer (Hermes accepts 50 MiB lines;
@@ -359,6 +373,8 @@ export function isWebviewToHost(m: unknown): m is WebviewToHost {
       return true;
     case "setProfile":
       return isProfileName((m as { name?: unknown }).name);
+    case "setAutoStart":
+      return typeof (m as { on?: unknown }).on === "boolean";
     case "draft": {
       const { text, skill } = m as { text?: unknown; skill?: unknown };
       return (

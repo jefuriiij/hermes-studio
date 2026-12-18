@@ -88,6 +88,9 @@ export type ChatItem =
       /** The one fix the notice offers, rendered as a button (never inferred from text). */
       action?: "newChat";
     }
+  /** A line across the chat where Hermes was stopped or started again
+   *  (issue #4). `at` is in ms: the webview writes the time. */
+  | { kind: "marker"; id: string; event: "stopped" | "started"; at: number; turn: number }
   | PermissionItem;
 
 /**
@@ -124,6 +127,9 @@ export type Connection =
   | { state: "noFolder" }
   | { state: "starting"; detail?: string }
   | { state: "ready" }
+  /** The user stopped Hermes (issue #4): the chat stays to read, and Start
+   *  or the next message brings Hermes back. `at`: when, in ms. */
+  | { state: "off"; at: number }
   /** Hermes has no model provider configured; `hermes model` fixes it. */
   | { state: "setupNeeded"; message: string }
   | { state: "stopped"; message: string }
@@ -203,6 +209,8 @@ export interface ChatMeta {
   folder?: string;
   /** Hermes version from `initialize`. */
   agentVersion?: string;
+  /** When the running Hermes started, in ms (the status menu says it). */
+  startedAt?: number;
   /** The Hermes session this chat is, once it exists (marks it in the list). */
   sessionId?: string;
   /** The current model's id (`provider:model`); `model` is its display name. */

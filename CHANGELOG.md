@@ -10,6 +10,13 @@
   again in that profile, as a new chat, with that profile's own skills, memory and sessions.
   Each folder remembers its profile, and the Hermes CLI and the desktop app keep their own
   default. With one profile, nothing changes.
+- **Stop and start Hermes** ([#4](https://github.com/jefuriiij/hermes-studio/issues/4)).
+  Hermes's status in the chat header is now a colored pill with a power button: one click
+  stops Hermes, one more starts it again. Your chat stays on screen, and **Start** (or your
+  next message) picks up the same session where you left off. Click the status for a menu
+  with Stop, Start, Restart, the log and a new **Auto Start** setting (on by default):
+  turn it off and Hermes waits for you when the chat opens. Stop ends Hermes for this
+  window only: the Hermes app and your bots keep running.
 
 ### Fixed
 

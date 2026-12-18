@@ -82,6 +82,8 @@ The chat opens in the side bar. You can also move it into its own editor tab.
 - Every chat is saved, per project. Search them, open one to carry on, rename or delete
   them.
 - Start a new chat while Hermes works: the first one keeps going in the background.
+- Stop Hermes when you don't need it, with the power button next to its status in the
+  chat header. Your chat stays, and **Start** picks it up where you left off.
 - Get a notification when Hermes needs you or is done. On Windows, even when VS Code is
   in the background.
 
@@ -139,6 +141,8 @@ Open Settings and search for **Hermes Studio**:
 - **Windows Notifications:** also show them in Windows while VS Code is in the
   background. On by default.
 - **Path:** where Hermes is, if Hermes Studio can't find it by itself.
+- **Auto Start:** start Hermes when the chat opens. On by default. Turn it off to start
+  Hermes yourself, with **Start** or your first message.
 
 ## Feedback
 
