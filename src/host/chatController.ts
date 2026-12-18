@@ -798,7 +798,12 @@ export class ChatController {
     });
   }
 
-  restart(): Promise<void> {
+  /**
+   * A new Hermes process. `fresh` (a profile switch, issue #3): the chat on
+   * screen belongs to the old profile, so it is cleared and this note starts
+   * the new one.
+   */
+  restart(fresh?: { notice: string }): Promise<void> {
     this.withdrawPendingTurn();
     this.handBackQueue();
     return this.mutex.run(async () => {
@@ -813,7 +818,17 @@ export class ChatController {
       this.autoStartBlocked = false;
       this.crashTimes = [];
       if (old) await this.retireClient(old);
-      if (this._model.items.length > 0 || dropped > 0) {
+      if (fresh) {
+        this.limitPrompt = undefined;
+        this.apply([
+          { op: "clear" },
+          {
+            op: "meta",
+            patch: { title: null, usage: null, sessionId: null, limit: null, busy: false },
+          },
+        ]);
+        this.notice("info", `${fresh.notice}${backgroundStopped(dropped)}`);
+      } else if (this._model.items.length > 0 || dropped > 0) {
         this.notice(
           "info",
           `Restarted Hermes — this is a new session.${backgroundStopped(dropped)}`,

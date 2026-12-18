@@ -16,6 +16,7 @@ import {
 } from "$shared/chat";
 import type { EffortLevel, EffortState } from "$shared/effort";
 import type { HubSkill, PanelsView } from "$shared/panels";
+import type { ProfilesView } from "$shared/profiles";
 import type {
   AccountUsage,
   BackgroundSession,
@@ -90,6 +91,8 @@ class ChatStore {
   panels = $state.raw<PanelsView | null>(null);
   /** Every skill Hermes loads for this folder (null: not known yet). */
   #catalog = $state.raw<SlashSkill[] | null>(null);
+  /** Hermes's profiles and this folder's (null: not read yet). */
+  profiles = $state.raw<ProfilesView | null>(null);
 
   /** The "/" menu's skills: Hermes's own list for this folder (project and
    *  plugin skills too), else the skills folder the panels read. */
@@ -234,6 +237,11 @@ class ChatStore {
     /** The terminal you are in, when it cannot report commands (cmd). */
     terminalBlind: string | null;
   }>({ items: [], images: true, terminal: null, terminalBlind: null });
+
+  /** The header's profile menu: Hermes again, in this profile, for this folder. */
+  setProfile(name: string): void {
+    post({ type: "setProfile", name });
+  }
 
   addContext(kind: ContextChip["kind"]): void {
     this.menu = null;
@@ -480,6 +488,12 @@ class ChatStore {
         break;
       case "skills":
         this.#catalog = Array.isArray(msg.skills) ? msg.skills : null;
+        break;
+      case "profiles":
+        this.profiles =
+          msg.view && Array.isArray(msg.view.profiles) && typeof msg.view.current === "string"
+            ? msg.view
+            : null;
         break;
       case "panels":
         if (msg.view && typeof msg.view === "object" && Array.isArray(msg.view.learning?.items)) {

@@ -40,8 +40,18 @@ export interface AccountUsageDeps {
 export class AccountUsageService {
   private readonly cache = new Map<string, { at: number; usage: ProviderUsage | null }>();
   private readonly inflight = new Set<string>();
+  /** Bumped by clear(): an answer for the old profile is dropped. */
+  private generation = 0;
 
   constructor(private readonly deps: AccountUsageDeps) {}
+
+  /** Another Hermes profile (issue #3): its accounts may differ. */
+  clear(): void {
+    this.generation++;
+    this.cache.clear();
+    this.inflight.clear();
+    this.deps.publish(this.snapshot);
+  }
 
   get snapshot(): AccountUsage {
     const byProvider: Record<string, ProviderUsage | null> = {};
@@ -70,6 +80,7 @@ export class AccountUsageService {
   }
 
   private async fetch(run: UsageRunner, slug: string): Promise<void> {
+    const generation = this.generation;
     let usage: ProviderUsage | null = null;
     try {
       const r = await run(slug);
@@ -81,6 +92,7 @@ export class AccountUsageService {
     } catch (e) {
       this.deps.log(`[ext] hermes usage --provider ${slug} failed: ${String(e)}`);
     }
+    if (generation !== this.generation) return;
     this.cache.set(slug, { at: this.deps.now(), usage });
     this.inflight.delete(slug);
     this.deps.publish(this.snapshot);
@@ -88,8 +100,12 @@ export class AccountUsageService {
 }
 
 /** The real runner: `<hermes> usage --provider <slug> --json`, no shell. */
-export function hermesUsageRunner(command: string, env: Record<string, string>): UsageRunner {
-  return (slug) => runHermes(command, env, ["usage", "--provider", slug, "--json"]);
+export function hermesUsageRunner(
+  command: string,
+  env: Record<string, string>,
+  pre: readonly string[] = [],
+): UsageRunner {
+  return (slug) => runHermes(command, env, [...pre, "usage", "--provider", slug, "--json"]);
 }
 
 /** One short Hermes CLI command, no shell, killed (with its Python child)

@@ -119,10 +119,12 @@ export class HermesPanels implements vscode.Disposable {
   private readonly lineCounts = new Map<string, { added: number; removed: number } | null>();
   /** Set by markSeen, so the badge is right before globalState catches up. */
   private seen?: number;
+  /** What watches the current Hermes home (a profile switch replaces it). */
+  private homeDisposables: vscode.Disposable[] = [];
 
   constructor(
     private readonly context: vscode.ExtensionContext,
-    private readonly home: string,
+    private home: string,
     private readonly deps: PanelDeps,
   ) {
     const make = (p: Panel) =>
@@ -159,10 +161,30 @@ export class HermesPanels implements vscode.Disposable {
       vscode.commands.registerCommand("hermesStudio.panels.history", (skill?: string) =>
         this.pickChange(skill),
       ),
+    );
+    this.watchHome();
+    this.refresh();
+  }
+
+  /** Another Hermes profile for this folder (issue #3): read its home now. */
+  setHome(home: string): void {
+    if (home === this.home) return;
+    this.home = home;
+    this.snapshot = undefined;
+    this.lineCounts.clear();
+    this.watchHome();
+    this.refresh();
+  }
+
+  /** The CodeLens on the home's SKILL.md files, and the watchers on its files. */
+  private watchHome(): void {
+    for (const d of this.homeDisposables) d.dispose();
+    this.homeDisposables = [];
+    this.homeDisposables.push(
       vscode.languages.registerCodeLensProvider(
         {
           scheme: "file",
-          pattern: new vscode.RelativePattern(vscode.Uri.file(home), "skills/**/SKILL.md"),
+          pattern: new vscode.RelativePattern(vscode.Uri.file(this.home), "skills/**/SKILL.md"),
         },
         {
           onDidChangeCodeLenses: this.lensChanged.event,
@@ -173,7 +195,7 @@ export class HermesPanels implements vscode.Disposable {
 
     // The files Hermes rewrites when something here changes. Not .usage.json
     // (rewritten on every skill view) and not state.db (every message).
-    const base = vscode.Uri.file(home);
+    const base = vscode.Uri.file(this.home);
     for (const glob of [
       "skills/{.curator_ledger.jsonl,.curator_state,.bundled_manifest}",
       "skills/.hub/lock.json",
@@ -192,9 +214,8 @@ export class HermesPanels implements vscode.Disposable {
       w.onDidCreate(() => this.refresh());
       w.onDidChange(() => this.refresh());
       w.onDidDelete(() => this.refresh());
-      this.disposables.push(w);
+      this.homeDisposables.push(w);
     }
-    this.refresh();
   }
 
   /** The memory proposals of the last read (the Memory tab answers only these). */
@@ -475,6 +496,7 @@ export class HermesPanels implements vscode.Disposable {
 
   dispose(): void {
     if (this.timer) clearTimeout(this.timer);
+    for (const d of this.homeDisposables) d.dispose();
     for (const d of this.disposables) d.dispose();
   }
 }

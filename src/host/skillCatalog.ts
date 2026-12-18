@@ -14,6 +14,8 @@ export interface SkillCatalogDeps {
   run: Run;
   /** The open folder: its trusted project skills count. */
   folder: () => string | undefined;
+  /** What else the list depends on: the Hermes profile's home (issue #3). */
+  scope?: () => string;
   publish: (skills: SlashSkill[] | null) => void;
   log: (line: string) => void;
   /** Debounce, in ms (tests: 0). */
@@ -29,8 +31,8 @@ export class SkillCatalog {
   private reading = false;
   private again = false;
   private list: SlashSkill[] | null = null;
-  /** The folder the list is for: another folder's list is not shown. */
-  private listFolder: string | undefined;
+  /** The folder and profile the list is for: another's list is not shown. */
+  private listKey: string | undefined;
   private failedOnce = false;
   /** The chat was opened: only then is the list worth Hermes's ~2 s Python
    *  start. The extension loads when VS Code starts (for the terminal's
@@ -43,7 +45,11 @@ export class SkillCatalog {
 
   /** The last list (null: none yet, or it was for another folder). */
   get snapshot(): SlashSkill[] | null {
-    return this.listFolder === this.deps.folder() ? this.list : null;
+    return this.listKey === this.key() ? this.list : null;
+  }
+
+  private key(): string {
+    return `${this.deps.folder() ?? ""}\u0000${this.deps.scope?.() ?? ""}`;
   }
 
   /** The chat is on screen: read the list the first time, and from now on
@@ -90,9 +96,10 @@ export class SkillCatalog {
 
   private async readOnce(): Promise<void> {
     const folder = this.deps.folder();
-    if (this.listFolder !== folder && this.list) {
-      // Another folder: its project skills differ. Back to the panels' list
-      // until this folder's is read.
+    const key = this.key();
+    if (this.listKey !== key && this.list) {
+      // Another folder or profile: its skills differ. Back to the panels'
+      // list until this one's is read.
       this.list = null;
       this.deps.publish(null);
     }
@@ -114,13 +121,13 @@ export class SkillCatalog {
       return;
     }
     this.failedOnce = false;
-    // The folder changed while Hermes answered: that read is next.
-    if (this.deps.folder() !== folder) {
+    // The folder or profile changed while Hermes answered: that read is next.
+    if (this.key() !== key) {
       this.again = true;
       return;
     }
     this.list = skills;
-    this.listFolder = folder;
+    this.listKey = key;
     this.deps.publish(skills);
   }
 }

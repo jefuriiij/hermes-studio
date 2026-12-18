@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Added
+
+- **A Hermes profile per folder** ([#3](https://github.com/jefuriiij/hermes-studio/issues/3)).
+  When you have more than one Hermes profile, the chat header shows the one this folder
+  uses, as a colored pill next to the folder name. Click it to pick another: Hermes starts
+  again in that profile, as a new chat, with that profile's own skills, memory and sessions.
+  Each folder remembers its profile, and the Hermes CLI and the desktop app keep their own
+  default. With one profile, nothing changes.
+
+### Fixed
+
+- The side panels (Learning, Memory, Capabilities and the rest) showed the main Hermes
+  folder even when Hermes's default profile (`hermes profile use`) was another one. They
+  now show the profile the chat uses.
+
 ### Changed
 
 - **+** → **Terminal** also sees commands you ran before you opened the chat

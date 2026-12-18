@@ -36,6 +36,7 @@ import { MemoryReview } from "./host/memoryReview";
 import { SkillsHub } from "./host/skillsHub";
 import { SkillCatalog } from "./host/skillCatalog";
 import { TerminalCapture } from "./host/terminalCapture";
+import { ProfileService } from "./host/profiles";
 import { AttachmentService } from "./host/attachments";
 import { EditorContextService } from "./host/editorContext";
 import { FileIndex } from "./host/fileIndex";
@@ -100,6 +101,28 @@ export function activate(context: vscode.ExtensionContext): void {
   // Made after the provider (it posts to it); messages only arrive after activate.
   let panels: HermesPanels | undefined;
 
+  // The Hermes profile this folder uses (issue #3, mock boards 31A/B): a pick
+  // is saved per folder; with none, Hermes's own sticky default applies.
+  const root = hermesHome(process.env, process.platform, homedir());
+  const PROFILE_KEY = "hermesStudio.profile";
+  const profiles = new ProfileService({
+    hermes: () => {
+      const r = resolveNow();
+      return r.ok ? r.command : undefined;
+    },
+    // The list is the root's: no profile's HERMES_HOME here.
+    run: (command, args, timeoutMs) =>
+      runHermes(command, buildChildEnv(process.env), args, timeoutMs),
+    root,
+    chosen: () => context.workspaceState.get<string>(PROFILE_KEY),
+    setChosen: (name) => context.workspaceState.update(PROFILE_KEY, name),
+    publish: (view) => provider?.post({ type: "profiles", view }),
+    log,
+  });
+  context.subscriptions.push(profiles);
+  /** Our own scripts in Hermes's interpreter run in the profile's home. */
+  const scriptEnv = () => buildChildEnv(process.env, { HERMES_HOME: profiles.home() });
+
   const ctl = new ChatController({
     folder: () => {
       const f = vscode.workspace.workspaceFolders?.[0];
@@ -109,7 +132,12 @@ export function activate(context: vscode.ExtensionContext): void {
       const r = resolveNow();
       if (!r.ok) return { ok: false, message: r.message };
       log(`[ext] using ${r.command} (found via ${r.via})`);
-      return { ok: true, command: r.command, args: ["acp"], env: buildChildEnv(process.env) };
+      return {
+        ok: true,
+        command: r.command,
+        args: [...profiles.cliArgs(), "acp"],
+        env: buildChildEnv(process.env),
+      };
     },
     createClient: (o) => new HermesClient(o),
     trace: () => machineSetting("trace") === true,
@@ -212,10 +240,13 @@ export function activate(context: vscode.ExtensionContext): void {
   );
   context.subscriptions.push(editorContext);
 
-  // Short Hermes CLI commands (usage, config) run the resolved executable.
+  // Short Hermes CLI commands (usage, config) run the resolved executable;
+  // `pre` goes before the arguments (the folder's profile: -p <name>).
   const hermesCommand = () => {
     const r = resolveNow();
-    return r.ok ? { command: r.command, env: buildChildEnv(process.env) } : undefined;
+    return r.ok
+      ? { command: r.command, env: buildChildEnv(process.env), pre: profiles.cliArgs() }
+      : undefined;
   };
 
   // Hermes's reasoning effort, in the modes pop-up (a global Hermes setting).
@@ -224,7 +255,7 @@ export function activate(context: vscode.ExtensionContext): void {
     ctl,
     () => {
       const h = hermesCommand();
-      return h ? (args) => runHermes(h.command, h.env, args) : undefined;
+      return h ? (args) => runHermes(h.command, h.env, [...h.pre, ...args]) : undefined;
     },
     (result) => provider?.post({ type: "sessionAction", result }),
     () => void sessions.request(),
@@ -234,8 +265,7 @@ export function activate(context: vscode.ExtensionContext): void {
   // The Memory tab's Approve / Reject, by Hermes's own handler (mock board 27).
   const memoryReview = new MemoryReview({
     hermes: () => hermesCommand()?.command,
-    run: (command, args, timeoutMs) =>
-      runHermes(command, buildChildEnv(process.env), args, timeoutMs),
+    run: (command, args, timeoutMs) => runHermes(command, scriptEnv(), args, timeoutMs),
     pendingIds: () => panels?.pendingIds() ?? new Set(),
     publish: (r) => provider?.post({ type: "memoryReviewed", ...r }),
     refresh: () => panels?.refresh(),
@@ -246,12 +276,12 @@ export function activate(context: vscode.ExtensionContext): void {
   // (issue #5: project and plugin skills were missing).
   const skillCatalog = new SkillCatalog({
     hermes: () => hermesCommand()?.command,
-    run: (command, args, timeoutMs) =>
-      runHermes(command, buildChildEnv(process.env), args, timeoutMs),
+    run: (command, args, timeoutMs) => runHermes(command, scriptEnv(), args, timeoutMs),
     folder: () => {
       const f = vscode.workspace.workspaceFolders?.[0];
       return f && f.uri.scheme === "file" ? f.uri.fsPath : undefined;
     },
+    scope: () => profiles.home(),
     publish: (skills) => provider?.post({ type: "skills", skills }),
     log,
   });
@@ -263,7 +293,9 @@ export function activate(context: vscode.ExtensionContext): void {
     run: () => {
       const h = hermesCommand();
       const env = { ...h?.env, NO_COLOR: "1", TERM: "dumb", COLUMNS: "200" };
-      return h ? (args, timeoutMs) => runHermes(h.command, env, args, timeoutMs) : undefined;
+      return h
+        ? (args, timeoutMs) => runHermes(h.command, env, [...h.pre, ...args], timeoutMs)
+        : undefined;
     },
     publishResults: (r) => provider?.post({ type: "hubResults", ...r }),
     publishInstalled: (r) => provider?.post({ type: "hubInstalled", ...r }),
@@ -275,7 +307,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const effort = new EffortService(
     () => {
       const h = hermesCommand();
-      return h ? (args) => runHermes(h.command, h.env, args) : undefined;
+      return h ? (args) => runHermes(h.command, h.env, [...h.pre, ...args]) : undefined;
     },
     (state) => provider?.post({ type: "effort", effort: state }),
     log,
@@ -289,7 +321,7 @@ export function activate(context: vscode.ExtensionContext): void {
     now: () => Date.now(),
     runner: () => {
       const h = hermesCommand();
-      return h ? hermesUsageRunner(h.command, h.env) : undefined;
+      return h ? hermesUsageRunner(h.command, h.env, h.pre) : undefined;
     },
     adjust: (slug, usage) =>
       slug === "anthropic" && anthropicBug.present
@@ -306,7 +338,13 @@ export function activate(context: vscode.ExtensionContext): void {
       void vscode.commands.executeCommand("workbench.action.openSettings", "hermesStudio.path");
       return;
     }
-    vscode.window.createTerminal({ name: "Hermes — memory review", shellPath: r.command }).show();
+    vscode.window
+      .createTerminal({
+        name: "Hermes — memory review",
+        shellPath: r.command,
+        shellArgs: profiles.cliArgs(),
+      })
+      .show();
     void vscode.window.showInformationMessage(
       "In the Hermes terminal: /memory pending lists the proposals; /memory approve <id> applies one; /memory reject <id> (or all) drops them.",
     );
@@ -323,7 +361,7 @@ export function activate(context: vscode.ExtensionContext): void {
     const terminal = vscode.window.createTerminal({
       name: "Hermes setup",
       shellPath: r.command,
-      shellArgs: ["model"],
+      shellArgs: [...profiles.cliArgs(), "model"],
     });
     terminal.show();
     // Hermes reads its .env only at startup, so the running process cannot
@@ -480,6 +518,8 @@ export function activate(context: vscode.ExtensionContext): void {
         if (panels?.view) provider?.post({ type: "panels", view: panels.view });
         provider?.post({ type: "skills", skills: skillCatalog.snapshot });
         skillCatalog.want();
+        provider?.post({ type: "profiles", view: profiles.view });
+        profiles.want();
         provider?.post({
           type: "background",
           sessions: notifier?.backgroundList() ?? ctl.backgroundSessions(),
@@ -490,6 +530,9 @@ export function activate(context: vscode.ExtensionContext): void {
         break;
       case "panelSeen":
         panels?.markSeen();
+        break;
+      case "setProfile":
+        void switchProfile(m.name);
         break;
       case "refreshPanels":
         panels?.refresh();
@@ -575,43 +618,66 @@ export function activate(context: vscode.ExtensionContext): void {
     void anthropicBug.update().then(() => accountUsage.refresh([slug], force));
   });
 
-  // Read-only views over Hermes's own files (learning, curator, memory, …),
-  // as trees in the left sidebar and as tabs in the chat view.
-  const home = hermesHome(process.env, process.platform, homedir());
-
   // Read the "/" menu's skills again when a place they come from changes:
   // Hermes's skills, config (external_dirs, trusted projects, plugins on or
   // off), plugins, the project's own skills, or the open folder.
   // Not all of plugins/**: the read loads the plugins, and Python's
   // __pycache__ writes there would start the next read, and so on.
-  const inHome = (glob: string) => new vscode.RelativePattern(vscode.Uri.file(home), glob);
   // A folder counts when it comes or goes, not when its contents change.
-  const skillFiles = [
-    inHome("config.yaml"),
-    inHome("skills/**/SKILL.md"),
-    inHome("plugins/[!._]*/plugin.{yaml,yml}"),
-    inHome("plugins/[!._]*/**/SKILL.md"),
-    "**/{.hermes,.agents}/skills/**/SKILL.md",
-  ];
-  const skillFolders = [
-    inHome("skills/[!.]*"),
-    inHome("plugins/[!._]*"),
-    "**/{.hermes,.agents}/skills/[!.]*",
-  ];
-  for (const pattern of [...skillFiles, ...skillFolders]) {
-    const changes = skillFiles.includes(pattern);
-    const w = vscode.workspace.createFileSystemWatcher(pattern, false, !changes, false);
+  const watchSkillsAt = (pattern: vscode.GlobPattern, files: boolean): vscode.Disposable => {
+    const w = vscode.workspace.createFileSystemWatcher(pattern, false, !files, false);
     w.onDidCreate(() => skillCatalog.refresh());
-    if (changes) w.onDidChange(() => skillCatalog.refresh());
+    if (files) w.onDidChange(() => skillCatalog.refresh());
     w.onDidDelete(() => skillCatalog.refresh());
-    context.subscriptions.push(w);
-  }
+    return w;
+  };
   context.subscriptions.push(
+    watchSkillsAt("**/{.hermes,.agents}/skills/**/SKILL.md", true),
+    watchSkillsAt("**/{.hermes,.agents}/skills/[!.]*", false),
     vscode.workspace.onDidChangeWorkspaceFolders(() => skillCatalog.refresh()),
   );
+  // The profile's home: watched again when the folder's profile changes.
+  let homeWatchers: vscode.Disposable[] = [];
+  const watchSkillHome = (home: string) => {
+    for (const d of homeWatchers) d.dispose();
+    const inHome = (glob: string) => new vscode.RelativePattern(vscode.Uri.file(home), glob);
+    homeWatchers = [
+      watchSkillsAt(inHome("config.yaml"), true),
+      watchSkillsAt(inHome("skills/**/SKILL.md"), true),
+      watchSkillsAt(inHome("plugins/[!._]*/plugin.{yaml,yml}"), true),
+      watchSkillsAt(inHome("plugins/[!._]*/**/SKILL.md"), true),
+      watchSkillsAt(inHome("skills/[!.]*"), false),
+      watchSkillsAt(inHome("plugins/[!._]*"), false),
+    ];
+  };
+  watchSkillHome(profiles.home());
+  context.subscriptions.push({
+    dispose: () => {
+      for (const d of homeWatchers) d.dispose();
+    },
+  });
   // The first read waits for the chat to open (its "ready" message).
 
-  const hermesPanels = new HermesPanels(context, home, {
+  // Hermes's profiles: one came or went, its model changed, or `hermes
+  // profile use` moved the sticky default.
+  const inRoot = (glob: string) => new vscode.RelativePattern(vscode.Uri.file(root), glob);
+  for (const pattern of [
+    inRoot("active_profile"),
+    inRoot("config.yaml"),
+    inRoot("profiles/[!.]*"),
+    inRoot("profiles/[!.]*/config.yaml"),
+  ]) {
+    const w = vscode.workspace.createFileSystemWatcher(pattern);
+    w.onDidCreate(() => profiles.refresh());
+    w.onDidChange(() => profiles.refresh());
+    w.onDidDelete(() => profiles.refresh());
+    context.subscriptions.push(w);
+  }
+
+  // Read-only views over Hermes's own files (learning, curator, memory, …),
+  // as trees in the left sidebar and as tabs in the chat view: the folder's
+  // profile's home.
+  const hermesPanels = new HermesPanels(context, profiles.home(), {
     sessionTitle: (id) => ctl.sessionTitle(id),
     openSession: (id) => {
       void provider?.reveal();
@@ -622,6 +688,39 @@ export function activate(context: vscode.ExtensionContext): void {
     onView: (view) => provider?.post({ type: "panels", view }),
   });
   panels = hermesPanels;
+
+  // The header's profile menu (mock board 31A): Hermes again, in that
+  // profile, as a new chat. Never while a reply runs (the menu says so too).
+  let switching = false;
+  async function switchProfile(name: string): Promise<void> {
+    if (switching || name === profiles.current) return;
+    const busy =
+      ctl.working ||
+      ctl.backgroundSessions().some((b) => b.state === "working" || b.state === "waiting");
+    if (busy) {
+      void vscode.window.showInformationMessage(
+        "Hermes is working. Switch the profile when it is done, or stop it first.",
+      );
+      return;
+    }
+    switching = true;
+    try {
+      if (!(await profiles.choose(name))) return;
+      const home = profiles.home();
+      log(`[ext] profile for this folder: ${name} (${home})`);
+      accountUsage.clear();
+      hermesPanels.setHome(home);
+      watchSkillHome(home);
+      skillCatalog.refresh();
+      const folder = vscode.workspace.workspaceFolders?.[0]?.name ?? "this folder";
+      await ctl.restart({
+        notice: `Now using the ${name} profile in ${folder}. This is a new chat: skills, memory and sessions are ${name}'s.`,
+      });
+      void effort.refresh();
+    } finally {
+      switching = false;
+    }
+  }
 
   context.subscriptions.push(
     // `out` is not here on purpose — see `output` above.

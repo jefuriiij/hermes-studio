@@ -13,6 +13,7 @@ export interface PathHit {
   kind: "file" | "folder";
 }
 import type { HubSkill, PanelsView } from "./panels";
+import { isProfileName, type ProfilesView } from "./profiles";
 
 /** A memory proposal's id (Hermes: short hex). Never "all": Hermes reads
  *  `/memory approve all` as every proposal. */
@@ -88,6 +89,8 @@ export type HostToWebview =
   /** Every skill Hermes loads for this folder, for the "/" menu (null: not
    *  known; the menu then lists the panels' skills). */
   | { type: "skills"; skills: SlashSkill[] | null }
+  /** Hermes's profiles and the one this folder uses (null: not read yet). */
+  | { type: "profiles"; view: ProfilesView | null }
   /** The chats working in the background, whenever that changes. */
   | { type: "background"; sessions: BackgroundSession[] }
   /** A rename or delete from the Sessions pop-up finished (or was refused). */
@@ -267,6 +270,8 @@ export type WebviewToHost =
   | { type: "panelSeen" }
   /** A panel tab opened, or its ↻: read Hermes's files again. */
   | { type: "refreshPanels" }
+  /** The header's profile menu: use this Hermes profile in this folder. */
+  | { type: "setProfile"; name: string }
   /** The Memory tab's buttons: approve one proposal (if any), then reject
    *  these — only once the approve worked ("Use this one" of 3 versions). */
   | { type: "memoryReview"; approve?: string; reject: string[] }
@@ -352,6 +357,8 @@ export function isWebviewToHost(m: unknown): m is WebviewToHost {
     case "showChat":
     case "moveChatHere":
       return true;
+    case "setProfile":
+      return isProfileName((m as { name?: unknown }).name);
     case "draft": {
       const { text, skill } = m as { text?: unknown; skill?: unknown };
       return (

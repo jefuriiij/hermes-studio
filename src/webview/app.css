@@ -767,6 +767,58 @@
     animation: none;
   }
   /* A skill picked from the "/" menu: Hermes's yellow, as its mark. */
+  /* The folder's Hermes profile (mock board 31A): a pill in the profile's
+     colour, so a window says which profile it uses at a glance. The text
+     mixes the colour into the foreground: readable in light and dark. */
+  .profile-pill {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 6px 0 5px;
+    border: 1px solid color-mix(in srgb, var(--p) 55%, transparent);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--p) 16%, transparent);
+    color: color-mix(in srgb, var(--p) 60%, var(--color-fg));
+    font-family: inherit;
+    font-size: var(--text-small);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .profile-pill:hover,
+  .profile-pill[aria-expanded="true"] {
+    background: color-mix(in srgb, var(--p) 28%, transparent);
+  }
+  .profile-pill:focus-visible {
+    outline: 1px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+  .profile-dot {
+    width: 8px;
+    height: 8px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--p);
+  }
+  .p-neutral {
+    --p: var(--color-muted);
+  }
+  .p-blue {
+    --p: var(--vscode-charts-blue, #3794ff);
+  }
+  .p-purple {
+    --p: var(--vscode-charts-purple, #b180d7);
+  }
+  .p-green {
+    --p: var(--vscode-charts-green, #89d185);
+  }
+  .p-cyan {
+    --p: var(--vscode-terminal-ansiCyan, #11a8cd);
+  }
+  .p-red {
+    --p: var(--vscode-charts-red, #f14c4c);
+  }
   .ctx-chip-skill {
     border-color: color-mix(in srgb, var(--color-hermes) 35%, transparent);
     background: color-mix(in srgb, var(--color-hermes) 14%, transparent);
