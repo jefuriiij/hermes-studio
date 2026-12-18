@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.9.0] - 2026-12-18
+
+A Hermes profile per folder, stop and start Hermes, and the blue logo everywhere.
 
 ### Added
 
