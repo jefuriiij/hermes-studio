@@ -479,6 +479,7 @@ export function activate(context: vscode.ExtensionContext): void {
         provider?.post({ type: "effort", effort: effort.snapshot });
         if (panels?.view) provider?.post({ type: "panels", view: panels.view });
         provider?.post({ type: "skills", skills: skillCatalog.snapshot });
+        skillCatalog.want();
         provider?.post({
           type: "background",
           sessions: notifier?.backgroundList() ?? ctl.backgroundSessions(),
@@ -608,7 +609,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.workspace.onDidChangeWorkspaceFolders(() => skillCatalog.refresh()),
   );
-  skillCatalog.refresh();
+  // The first read waits for the chat to open (its "ready" message).
 
   const hermesPanels = new HermesPanels(context, home, {
     sessionTitle: (id) => ctl.sessionTitle(id),

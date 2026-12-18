@@ -32,6 +32,10 @@ export class SkillCatalog {
   /** The folder the list is for: another folder's list is not shown. */
   private listFolder: string | undefined;
   private failedOnce = false;
+  /** The chat was opened: only then is the list worth Hermes's ~2 s Python
+   *  start. The extension loads when VS Code starts (for the terminal's
+   *  commands), and most of those starts never open the chat. */
+  private wanted = false;
 
   constructor(private readonly deps: SkillCatalogDeps) {
     this.runtimes = new HermesRuntimes(deps.run, deps.log);
@@ -42,8 +46,18 @@ export class SkillCatalog {
     return this.listFolder === this.deps.folder() ? this.list : null;
   }
 
-  /** Read the list again soon (several calls in a row read once). */
+  /** The chat is on screen: read the list the first time, and from now on
+   *  whenever refresh() is asked. */
+  want(): void {
+    if (this.wanted) return;
+    this.wanted = true;
+    this.refresh();
+  }
+
+  /** Read the list again soon (several calls in a row read once). Nothing
+   *  until the chat was opened (want()). */
   refresh(): void {
+    if (!this.wanted) return;
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = undefined;

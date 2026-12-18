@@ -138,6 +138,22 @@ describe("SkillCatalog", () => {
     return { catalog, calls, published, logs, setFolder: (f: string) => (folder = f) };
   }
 
+  it("reads nothing until the chat was opened, then on each refresh", async () => {
+    const ok = { code: 0, stdout: answer([{ name: "a" }]), stderr: "" };
+    const t = setup({ answers: [ok, ok] });
+    const tick = () => new Promise((r) => setTimeout(r, 20));
+    t.catalog.refresh(); // a skill file changed while VS Code starts
+    await tick();
+    expect(t.calls).toEqual([]);
+    t.catalog.want(); // the chat opened
+    await tick();
+    expect(t.published).toEqual([[{ name: "a" }]]);
+    t.catalog.want(); // again: nothing new
+    t.catalog.refresh();
+    await tick();
+    expect(t.published).toHaveLength(2);
+  });
+
   it("publishes Hermes's list for the open folder", async () => {
     const t = setup({
       answers: [{ code: 0, stdout: answer([{ name: "demo-proj" }]), stderr: "" }],

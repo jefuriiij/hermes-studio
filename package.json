@@ -47,6 +47,7 @@
     "virtualWorkspaces": false
   },
   "activationEvents": [
+    "onStartupFinished",
     "onWebviewPanel:hermesStudio.chatEditor",
     "onUri"
   ],

@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **+** → **Terminal** also sees commands you ran before you opened the chat
+  ([#2](https://github.com/jefuriiij/hermes-studio/issues/2)). Hermes Studio now loads when
+  VS Code starts. Hermes itself still starts only when the chat is on screen, and the "/"
+  skill list is read only once you open the chat, so VS Code does not start slower.
+
 ## [0.8.0] - 2026-12-14
 
 Send Hermes the last command you ran in the terminal, with its output.

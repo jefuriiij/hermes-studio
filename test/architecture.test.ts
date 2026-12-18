@@ -39,6 +39,18 @@ describe("package.json manifest", () => {
   const pkg = JSON.parse(read("package.json"));
   const c = pkg.contributes;
 
+  // Issue #2: "+" → Terminal sees only commands run after the extension
+  // loaded. Loading when VS Code starts catches them before the chat opens.
+  // That load must stay cheap: Hermes starts only when the chat is on
+  // screen, and the "/" skills are read only once it opened.
+  it("loads when VS Code starts, and reads skills only once the chat opens", () => {
+    expect(pkg.activationEvents).toContain("onStartupFinished");
+    const ext = read("src/extension.ts");
+    expect(ext).toContain("skillCatalog.want()");
+    // No read at activate()'s top level (2 spaces in): handlers may refresh.
+    expect(ext).not.toMatch(/^ {2}skillCatalog\.refresh\(\);/m);
+  });
+
   // The fork once registered a second (fallback) view against the same
   // provider; every post went to the hidden one and the chat showed nothing.
   it("contributes exactly one webview, the chat, in our secondary-sidebar container", () => {
